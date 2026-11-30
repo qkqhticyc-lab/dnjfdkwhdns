@@ -12,6 +12,11 @@ export function normalizeChartQuote(raw,{market,symbol,providerSymbol,currency},
  return{status:'ok',market,symbol,currency,price,changePercent,asOf,delayMinutes:delay!=null&&delay>=0?delay:null,collectedAt:now.toISOString()};
 }
 export function chartPriceSummary(data){
+ const close=data?.regularClose;
+ if(['ok','stale'].includes(close?.status)&&close.market===data.market&&close.symbol===data.symbol&&close.currency===data.currency&&Number.isFinite(close.price)&&close.price>0&&/^\d{4}-\d{2}-\d{2}$/.test(close.sessionDate||'')&&Number.isFinite(Date.parse(close.asOf))){
+  const percent=Number.isFinite(close.changePercent)?close.changePercent:null;
+  return{price:close.price,percent,direction:percent==null?'unknown':percent>0?'up':percent<0?'down':'flat',priceDate:close.asOf,sessionDate:close.sessionDate,sessionEnd:close.sessionEnd,source:'regular-close',stale:close.status==='stale'};
+ }
  const quote=data?.quote;
  if(['ok','stale'].includes(quote?.status)&&quote.market===data.market&&quote.symbol===data.symbol&&quote.currency===data.currency&&Number.isFinite(quote.price)&&quote.price>0){
   const percent=Number.isFinite(quote.changePercent)?quote.changePercent:null;
@@ -20,4 +25,7 @@ export function chartPriceSummary(data){
  const last=data?.bars?.at(-1);
  if(!Number.isFinite(last?.close)||last.close<=0)return null;
  return{price:last.close,percent:null,direction:'unknown',priceDate:last.date,source:'daily',stale:false};
+}
+export function retainRegularClose(next,previous){
+ if(next?.status==='unavailable'&&['ok','stale'].includes(previous?.status)&&['market','symbol','currency','sessionDate'].every(k=>next[k]&&next[k]===previous[k]))return{...previous,status:'stale'};return next;
 }

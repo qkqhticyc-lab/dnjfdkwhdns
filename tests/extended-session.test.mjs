@@ -1,6 +1,7 @@
 import test from'node:test';import assert from'node:assert/strict';
 import{parseUsSession,collectUsSession,usSessionChoice}from'../premarket-core.mjs';
-import{parseNxtSession,collectNxtSession,collectExtendedSession,retainExtendedSession}from'../extended-session-core.mjs';
+import{parseNxtSession,parseKrxRegularClose,collectNxtSession,collectExtendedSession,retainExtendedSession}from'../extended-session-core.mjs';
+import{chartPriceSummary,retainRegularClose}from'../chart-price.mjs';
 const raw=(dates,prices,meta={})=>({chart:{result:[{meta:{symbol:'AAPL',currency:'USD',exchangeTimezoneName:'America/New_York',chartPreviousClose:1,...meta},timestamp:dates.map(s=>Date.parse(s)/1000),indicators:{quote:[{close:prices}]}}]}}),time=s=>new Date(s);
 test('US after-hours uses same-day regular close and excludes premarket/regular/overnight prices',()=>{
  const r=raw(['2026-11-30T09:00Z','2026-11-30T20:55Z','2026-11-30T21:00Z','2026-11-30T22:00Z','2026-12-01T01:05Z'],[90,100,101,103,80],{regularMarketTime:Date.parse('2026-11-30T21:00:01Z')/1000,regularMarketPrice:100.5});
@@ -36,4 +37,14 @@ test('cached observations never cross pre/post, markets, symbols, or trading dat
  const previous={status:'ok',market:'US',symbol:'AAPL',session:'pre',sessionDate:'2026-11-30',asOf:'2026-11-30T14:00Z',price:100},failure={...previous,status:'unavailable'};assert.equal(retainExtendedSession(failure,previous).status,'stale');
  for(const changed of[{session:'post'},{symbol:'MSFT'},{market:'KR'},{sessionDate:'2026-12-01'},{status:'not_supported'},{status:'waiting'}])assert.equal(retainExtendedSession({...failure,...changed},previous).status,{...failure,...changed}.status);
  const older={...previous,asOf:'2026-11-30T13:59Z',price:99};assert.equal(retainExtendedSession(older,previous).price,100);assert.equal(retainExtendedSession({...previous,asOf:'2026-11-30T14:01Z',price:101},previous).price,101);
+});
+test('KRX regular close is the exact 15:30 auction, not the daily or after-hours last price',()=>{
+ const raw={isSuccess:true,result:{stockExchangeType:'KRX',lastClosePrice:1110000,priceInfos:[{localDateTime:'20261130152500',currentPrice:1201000},{localDateTime:'20261130153000',currentPrice:1237000},{localDateTime:'20261130195500',currentPrice:1249000}]}},d=parseKrxRegularClose(raw,'000660',time('2026-11-30T12:00Z'));assert.equal(d.price,1237000);assert.ok(Math.abs(d.changePercent-11.44144144)<1e-6);assert.equal(d.sessionDate,'2026-11-30');assert.equal(d.asOf,'2026-11-30T06:30:00.000Z');
+ assert.equal(parseKrxRegularClose({...raw,result:{...raw.result,stockExchangeType:'NXT'}},'000660',time('2026-11-30T12:00Z')).status,'unavailable');assert.equal(parseKrxRegularClose({...raw,result:{...raw.result,priceInfos:raw.result.priceInfos.filter(p=>!p.localDateTime.endsWith('153000'))}},'000660',time('2026-11-30T12:00Z')).status,'unavailable');assert.equal(parseKrxRegularClose(raw,'000660',time('2026-11-30T06:29Z')).status,'unavailable');assert.equal(parseKrxRegularClose(raw,'000660',time('2026-12-01T12:00Z')).status,'unavailable');
+ const current={market:'KR',symbol:'000660',currency:'KRW',quote:{status:'ok',market:'KR',symbol:'000660',currency:'KRW',price:1249000,changePercent:12.52,asOf:'2026-11-30T11:00Z'},regularClose:d};assert.equal(chartPriceSummary(current).price,1237000);assert.equal(chartPriceSummary(current).source,'regular-close');assert.equal(chartPriceSummary({...current,regularClose:{...d,symbol:'005930'}}).price,1249000);
+ assert.equal(retainRegularClose({...d,status:'unavailable'},d).status,'stale');assert.equal(retainRegularClose({...d,status:'unavailable',sessionDate:'2026-12-01'},d).status,'unavailable');
+});
+test('US close has its own trading date and daily return, and does not freeze a live regular session',()=>{
+ const r=raw(['2026-11-25T20:55Z','2026-11-27T17:55Z','2026-11-27T18:05Z','2026-11-30T09:00Z'],[100,105,108,110],{regularMarketTime:Date.parse('2026-11-27T18:00:01Z')/1000,regularMarketPrice:105,regularMarketChangePercent:5});const pre=parseUsSession(r,'AAPL',time('2026-11-30T13:00Z'),'pre');assert.equal(pre.regularClose.price,105);assert.equal(pre.regularClose.sessionDate,'2026-11-27');assert.equal(pre.regularClose.changePercent,5);assert.equal(pre.regularClose.sessionEnd,'13:00');assert.equal(parseUsSession(r,'AAPL',time('2026-11-30T15:00Z'),'pre').regularClose,undefined);
+ const post=parseUsSession(r,'AAPL',time('2026-11-27T19:00Z'),'post');assert.equal(post.price,108);assert.equal(post.regularClose.price,105);assert.equal(post.regularClose.sessionDate,'2026-11-27');assert.equal(post.regularClose.changePercent,5);
 });

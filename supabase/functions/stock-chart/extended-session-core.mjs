@@ -1,6 +1,16 @@
 import{sessionClock,collectUsSession}from'./premarket-core.mjs';
 const positive=v=>Number.isFinite(v)&&v>0,num=v=>v!=null&&String(v).trim()!==''&&/^[+-]?[\d,]+(?:\.\d+)?$/.test(String(v))?Number(String(v).replaceAll(',','')):null;
 const dateTime=s=>/^\d{14}$/.test(s||'')?s.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/,'$1-$2-$3T$4:$5:$6+09:00'):null;
+export function parseKrxRegularClose(raw,symbol,now=new Date(),date=sessionClock(now,'Asia/Seoul').date){
+ const base={status:'unavailable',market:'KR',symbol,currency:'KRW',sessionDate:date,collectedAt:now.toISOString()};
+ if(raw?.isSuccess!==true||raw.result?.stockExchangeType!=='KRX')return base;
+ // The daily close and current KRX quote can include KRX after-hours trades.
+ // Use the explicitly observed 15:30 closing-auction price, never a 15:25 proxy.
+ const chart=raw.result,p=chart.priceInfos?.find(p=>p.localDateTime===date.replaceAll('-','')+'153000'),at=dateTime(p?.localDateTime);
+ if(!at||Date.parse(at)>now.getTime()||!positive(p.currentPrice))return base;
+ const reference=positive(chart.lastClosePrice)?chart.lastClosePrice:null;
+ return{...base,status:'ok',price:p.currentPrice,asOf:new Date(at).toISOString(),changePercent:reference?(p.currentPrice/reference-1)*100:null,referencePrice:reference,sessionEnd:'15:30',source:'KRX 정규장 마감 동시호가'};
+}
 export function parseNxtSession(raw,detail,symbol,now=new Date()){
  const c=sessionClock(now,'Asia/Seoul'),base={market:'KR',symbol,currency:'KRW',session:'nxt',timezone:'Asia/Seoul',sessionDate:c.date,sessionStart:'15:40',sessionEnd:'20:00',referenceLabel:'전일 종가 대비',collectedAt:now.toISOString(),intervalMinutes:5,source:'https://m.stock.naver.com/domestic/stock/'+encodeURIComponent(symbol)+'/total'},snapshot=detail?.isSuccess===true?detail.result:null,q=snapshot?.nxt;
  if(snapshot?.krx?.itemCode===symbol&&!q)return{...base,status:'not_supported'};
@@ -19,12 +29,14 @@ export function parseNxtSession(raw,detail,symbol,now=new Date()){
 export async function collectNxtSession({market,symbol},fetcher=fetch,now=new Date()){
  if(market!=='KR')return{status:'not_applicable'};const c=sessionClock(now,'Asia/Seoul');if(c.time<'15:30')return{status:'not_applicable',market,symbol,session:'nxt'};
  const json=async u=>{const r=await fetcher(u,{signal:AbortSignal.timeout(6500),headers:{Accept:'application/json'}});if(!r.ok)throw Error('NXT HTTP '+r.status);return r.json();},url='https://m.stock.naver.com/front-api/';
- const [detail,chart]=await Promise.allSettled([json(url+'domestic/stock/detail?'+new URLSearchParams({itemCode:symbol})),c.time<'15:40'?Promise.resolve(null):json(url+'chart/domesticPriceByTime/marketInfo?'+new URLSearchParams({chartInfoType:'item',reutersCode:symbol,timeFrame:'minute5',exchangeType:'NXT'}))]);
- try{return parseNxtSession(chart.status==='fulfilled'?chart.value:null,detail.status==='fulfilled'?detail.value:null,symbol,now);}catch{return{status:'unavailable',market,symbol,currency:'KRW',session:'nxt',sessionDate:c.date,sessionStart:'15:40',sessionEnd:'20:00',collectedAt:now.toISOString()};}
+ const chartUrl=venue=>url+'chart/domesticPriceByTime/marketInfo?'+new URLSearchParams({chartInfoType:'item',reutersCode:symbol,timeFrame:'minute5',exchangeType:venue});
+ const [detail,chart,regular]=await Promise.allSettled([json(url+'domestic/stock/detail?'+new URLSearchParams({itemCode:symbol})),c.time<'15:40'?Promise.resolve(null):json(chartUrl('NXT')),json(chartUrl('KRX'))]);
+ let result;try{result=parseNxtSession(chart.status==='fulfilled'?chart.value:null,detail.status==='fulfilled'?detail.value:null,symbol,now);}catch{result={status:'unavailable',market,symbol,currency:'KRW',session:'nxt',sessionDate:c.date,sessionStart:'15:40',sessionEnd:'20:00',collectedAt:now.toISOString()};}
+ return{...result,regularClose:parseKrxRegularClose(regular.status==='fulfilled'?regular.value:null,symbol,now,result.sessionDate||c.date)};
 }
 export const collectExtendedSession=(request,fetcher=fetch,now=new Date())=>request.market==='US'?collectUsSession(request,fetcher,now):request.market==='KR'?collectNxtSession(request,fetcher,now):Promise.resolve({status:'not_applicable'});
 // Retain observations only inside the same market, symbol, session and trading date.
 export function retainExtendedSession(next,previous){
  if(!previous||!['ok','stale'].includes(previous.status)||!['ok','unavailable'].includes(next?.status)||!['market','symbol','session','sessionDate'].every(k=>next[k]&&next[k]===previous[k]))return next;
- if(next.status==='unavailable'||Date.parse(next.asOf)<Date.parse(previous.asOf))return{...previous,status:'stale',collectedAt:next.collectedAt};return next;
+ if(next.status==='unavailable'||Date.parse(next.asOf)<Date.parse(previous.asOf))return{...previous,...(next.regularClose?{regularClose:next.regularClose}:{}),status:'stale',collectedAt:next.collectedAt};return next;
 }
