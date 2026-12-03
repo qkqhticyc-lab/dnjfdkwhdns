@@ -38,6 +38,12 @@ test('strict uses exactly leaders basic thresholds and no old strict sector, cap
  for(const [market,currency,cap,average,median]of [['KR','KRW',3e11,2e10,1e10],['JP','JPY',3e11,2e9,1e9],['US','USD',2e9,5e7,2.5e7]]){const p=stock('LOW','breakout',{market,currency,marketCap:{value:cap,currency},liquidity:{average,median,activeDays:20}});assert.equal(verdict(p).pass,true);}
 });
 
+test('old presets keep reading the stored volume type even when a legacy signal lacks its detailed identifier',()=>{
+ const p=stock();delete p.signal.entryType;
+ assert.equal(verdict(p,'liquid').pass,true);assert.equal(verdict(p,'leaders').volume.status,'pass');
+ assert.equal(verdict(p).volume.status,'unset');assert.equal(verdict(p).pass,false);
+});
+
 test('basic volume is type-specific, unsupported signals cannot silently pass, and missing/early close stay distinct',()=>{
  for(const [type,ratio]of [['breakout',1.5],['pullback',1],['triangle',1.5],['boxRetest',1]]){const p=stock('T',type);p.screenFeatures.signalVolume.regularRatio=ratio;assert.equal(verdict(p).volume.status,'pass');assert.equal(verdict(p).pass,true);}
  for(const type of ['pullback','triangle']){const p=stock('T',type);p.screenFeatures.signalVolume.contraction=false;assert.equal(verdict(p).volume.status,'fail');}
