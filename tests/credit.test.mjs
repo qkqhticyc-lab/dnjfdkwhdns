@@ -17,9 +17,16 @@ test('official queries join by date, not row order; missing/future days do not c
  const retained=retainCredit(data,new Date('2026-11-02T00:00:00Z'));assert.equal(retained.status,'stale');assert.equal(retained.asOf,data.asOf);assert.equal(retained.collectedAt,data.collectedAt);assert.deepEqual(retained.points,data.points);
 });
 test('unavailable or malformed official responses fail instead of fabricating a history',async()=>{
- await assert.rejects(collectCredit(async()=>({ok:false,status:503})),/HTTP 503/);
- await assert.rejects(collectCredit(async()=>({ok:true,json:async()=>({number:0,content:[row('20261028')]})})),/KOFIA/);
+ await assert.rejects(collectCredit(async()=>({ok:false,status:503}),new Date(),{pause:async()=>{}}),/HTTP 503/);
+ await assert.rejects(collectCredit(async()=>({ok:true,json:async()=>({number:0,content:[row('20261028')]})}),new Date(),{pause:async()=>{}}),/KOFIA/);
  assert.throws(()=>retainCredit(null),/No valid/);
+});
+test('transient network failures retry without discarding official history, and recent revisions replace overlap',async()=>{
+ const old={schemaVersion:1,status:'ok',unit:'억원',sourceProvider:'KOFIA',sourceUnit:'백만원',collectedAt:'2026-11-27T02:51:46Z',asOf:'2026-11-25',points:['2026-11-10','2026-11-25'].map(date=>({...normalizeKofiaCreditRow(loan(date.replaceAll('-',''))),deposit:835106.63}))};
+ assert.ok(validateCreditData(old));const requests=[],waits=[];let calls=0;
+ const next=await collectCredit(async(_url,options)=>{calls++;const q=JSON.parse(options.body).dmSearch;requests.push(q);if(calls<3)throw Object.assign(Error('fetch failed'),{cause:{code:'UND_ERR_CONNECT_TIMEOUT'}});return{ok:true,json:async()=>({ds1:q.OBJ_NM.includes('0070')?[loan('20261202',24510705,18783032,5727673),loan('20261125',25412277,19682178,5730099)]:[{TMPV1:'20261202',TMPV2:91715280},{TMPV1:'20261125',TMPV2:83510663}]})};},new Date('2026-12-03T09:00Z'),{previous:old,pause:async ms=>waits.push(ms)});
+ assert.equal(calls,4);assert.deepEqual(waits,[1000,2000]);assert.ok(requests.every(q=>q.tmpV45==='20261111'));assert.equal(next.asOf,'2026-12-02');assert.equal(next.points[0].date,'2026-11-10');assert.equal(next.points[1].credit,254122.77);assert.equal(next.points.at(-1).deposit,917152.8);assert.equal(old.asOf,'2026-11-25');assert.equal(next.status,'ok');
+ const retained=retainCredit(next,new Date('2026-12-04T09:00Z'),'network timeout');assert.equal(retained.lastError,'network timeout');assert.equal(retained.collectedAt,next.collectedAt);assert.equal(retained.lastAttemptAt,'2026-12-04T09:00:00.000Z');
 });
 test('month windows are relative to latest provided date and clamp leap/month boundaries',()=>{
  const points=['2024-02-28','2024-02-29','2025-02-28','2025-05-31'].map(date=>({date}));assert.deepEqual(creditWindow(points,3).map(p=>p.date),['2025-02-28','2025-05-31']);assert.deepEqual(creditWindow([{date:'2024-02-29'},{date:'2025-02-28'}],12).map(p=>p.date),['2024-02-29','2025-02-28']);
