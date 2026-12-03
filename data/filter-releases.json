@@ -1,1 +1,12 @@
-{"schemaVersion":1,"releases":[]}
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "filterVersion": 4,
+      "codeVersion": "df0d730792e0d58040f0c67253658ee2c2b71098",
+      "firstPublishedAt": "2026-12-03T16:05:55.895Z",
+      "firstDecisionId": "v4-publication-47145403268-1-12959633e19a",
+      "retentionDays": 90
+    }
+  ]
+}
