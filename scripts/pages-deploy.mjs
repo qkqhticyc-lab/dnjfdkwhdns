@@ -29,7 +29,7 @@ export async function deployPages({env=process.env,fetcher=fetch,sleep=ms=>new P
  if(!deployment.id)throw Error('Pages deployment ID missing');
  for(let attempt=0;attempt<60;attempt++){
   const status=await request(`${base}/pages/deployments/${deployment.id}`);
-  if(status.status==='succeed')return deployment.page_url;
+  if(status.status==='succeed'){if(env.GITHUB_OUTPUT)await appendFile(env.GITHUB_OUTPUT,'deployment_id='+deployment.id+'\n');return deployment.page_url;}
   if(['errored','failed','cancelled','deployment_failed','deployment_cancelled','deployment_content_failed'].includes(status.status))throw Error('Pages deployment '+status.status);
   await sleep(5000);
  }

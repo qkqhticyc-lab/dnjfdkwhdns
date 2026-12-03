@@ -33,10 +33,11 @@ export function signalVolumeInputs(rows,frames,index,type,market){
  const short=p=>market==='US'&&EARLY_CLOSES.has(p?.asOf||p?.date),shortFormation=(type==='pullback'&&prior.some(short))||(type==='triangle'&&Number.isInteger(frames[index]?.pattern?.triangle?.start)&&rows.slice(frames[index].pattern.triangle.start,index).some(short))||(type==='boxRetest'&&Number.isInteger(frames[index]?.pattern?.box?.breakout)&&rows.slice(frames[index].pattern.box.breakout,index+1).some(short));
  return{...current,type,contraction,sellContraction,recoveryIncrease,comparisonBlocked:current.shortSession||shortFormation,comparisonReason:shortFormation?'형성 구간에 조기 폐장봉 포함 · 정상 거래일과 비교 불가':null};
 }
-export function typedVolumeAssessment(input,strict=false){
+export function typedVolumeAssessment(input,strict=false,{type=input?.type,distinguishUnset=false}={}){
+ if(distinguishUnset&&!['breakout','pullback','triangle','boxRetest'].includes(type))return{known:false,pass:false,status:'unset',label:'유형 기준 미설정',reason:'해당 유형의 거래량 기준 미설정'};
  if(input?.shortSession||input?.comparisonBlocked)return{known:false,pass:false,status:'incomparable',label:'정상 거래일과 비교 불가',reason:input.comparisonReason||'조기 폐장일 · 정상 거래일과 비교 불가'};
  if(!input||!Number.isFinite(input.ratio)||!Number.isFinite(input.regularRatio))return{known:false,pass:false,status:'missing',label:'자료 부족',reason:input?.reason||'신호봉 거래량 자료 부족'};
- const r=Math.min(input.ratio,input.regularRatio),type=input.type;
+ const r=Math.min(input.ratio,input.regularRatio);
  let threshold,known=true,pass=false,reason;
  if(type==='breakout'){threshold=strict?2:1.5;pass=r>=threshold;reason='돌파봉 '+threshold+'배 이상';}
  else if(type==='pullback'||type==='triangle'){threshold=type==='triangle'?1.5:strict?1.2:1;known=typeof input.contraction==='boolean';pass=known&&input.contraction&&r>=threshold;reason=(type==='triangle'?'수렴':'눌림')+' 거래량 감소 + 회복·돌파봉 '+threshold+'배 이상';}

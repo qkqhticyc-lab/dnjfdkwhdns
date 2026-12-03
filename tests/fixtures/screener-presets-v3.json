@@ -1,0 +1,146 @@
+{
+  "legacy": {
+    "version": 3,
+    "preset": "legacy",
+    "scoreVersion": "v1",
+    "strict": false,
+    "capEnabled": false,
+    "liquidityEnabled": false,
+    "liquidityMode": "standard",
+    "commonVolume": 0,
+    "limits": {
+      "KR": {
+        "cap": 300000000000,
+        "average": 20000000000,
+        "median": 10000000000
+      },
+      "US": {
+        "cap": 2000000000,
+        "average": 50000000,
+        "median": 25000000
+      },
+      "JP": {
+        "cap": 300000000000,
+        "average": 2000000000,
+        "median": 1000000000
+      }
+    },
+    "rsTop": 0,
+    "sectorMode": "all",
+    "sectorLeaderStock": false,
+    "sectorStockBonus": false,
+    "typedVolume": "off",
+    "riskReview": false,
+    "minTp1R": 1,
+    "minTp2R": 1.5,
+    "maxUpGap": 2,
+    "maxUpAtr": 0,
+    "minScore": 0,
+    "risks": {
+      "penny": false,
+      "spac": false,
+      "halted": false,
+      "adr": false,
+      "clinical": false,
+      "event": false,
+      "unknown": false
+    },
+    "eventDays": 3
+  },
+  "liquid": {
+    "version": 3,
+    "preset": "liquid",
+    "scoreVersion": "v2",
+    "strict": false,
+    "capEnabled": true,
+    "liquidityEnabled": true,
+    "liquidityMode": "custom",
+    "commonVolume": 0,
+    "limits": {
+      "KR": {
+        "cap": 300000000000,
+        "average": 20000000000,
+        "median": 10000000000
+      },
+      "US": {
+        "cap": 2000000000,
+        "average": 50000000,
+        "median": 25000000
+      },
+      "JP": {
+        "cap": 300000000000,
+        "average": 2000000000,
+        "median": 1000000000
+      }
+    },
+    "rsTop": 0,
+    "sectorMode": "all",
+    "sectorLeaderStock": false,
+    "sectorStockBonus": false,
+    "typedVolume": "basic",
+    "riskReview": true,
+    "minTp1R": 1,
+    "minTp2R": 1.5,
+    "maxUpGap": 2,
+    "maxUpAtr": 0,
+    "minScore": 0,
+    "risks": {
+      "penny": false,
+      "spac": false,
+      "halted": false,
+      "adr": false,
+      "clinical": false,
+      "event": false,
+      "unknown": false
+    },
+    "eventDays": 3
+  },
+  "leaders": {
+    "version": 3,
+    "preset": "leaders",
+    "scoreVersion": "v2",
+    "strict": false,
+    "capEnabled": true,
+    "liquidityEnabled": true,
+    "liquidityMode": "custom",
+    "commonVolume": 0,
+    "limits": {
+      "KR": {
+        "cap": 300000000000,
+        "average": 20000000000,
+        "median": 10000000000
+      },
+      "US": {
+        "cap": 2000000000,
+        "average": 50000000,
+        "median": 25000000
+      },
+      "JP": {
+        "cap": 300000000000,
+        "average": 2000000000,
+        "median": 1000000000
+      }
+    },
+    "rsTop": 30,
+    "sectorMode": "50",
+    "sectorLeaderStock": false,
+    "sectorStockBonus": true,
+    "typedVolume": "score",
+    "riskReview": true,
+    "minTp1R": 1,
+    "minTp2R": 1.5,
+    "maxUpGap": 2,
+    "maxUpAtr": 0,
+    "minScore": 0,
+    "risks": {
+      "penny": false,
+      "spac": false,
+      "halted": false,
+      "adr": false,
+      "clinical": false,
+      "event": false,
+      "unknown": false
+    },
+    "eventDays": 3
+  }
+}

@@ -83,7 +83,7 @@ jobs:
   merge:
     needs: scan
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
@@ -99,6 +99,17 @@ jobs:
           path: .cache/screener/results
           merge-multiple: true
       - run: node scripts/screener-merge.mjs 12
+      - run: node scripts/collect-sectors.mjs
+        env:
+          SECTOR_SOURCE_PATH: .cache/screener/publish/screener.json
+      - run: node scripts/archive-screening.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screening-decisions-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cache/screening-history/collection
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: screener-full

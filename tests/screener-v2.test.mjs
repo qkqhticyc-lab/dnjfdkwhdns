@@ -45,7 +45,7 @@ test('RS uses full latest-date peers, midpoint ties, exchange-specific benchmark
  rows[39].sectorStrength.windows[20].from='2026-01-01';result=enrichScreenContext(rows,new Map(),benchmark,new Date('2026-12-01T00:00Z'));assert.equal(result.byKey.get('KR:R39').rs.windows[20].percentile,null);
 });
 test('clinical dependency and uncollected earnings are unknown, never inferred from healthcare membership',()=>{
- const r=riskFacts(stock(),{industry:'생명공학'},null,filterSettings('liquid'),now);assert.equal(r.clinical,null);assert.equal(r.event,null);assert.equal(r.clinicalIndustry,true);assert.equal(riskFacts(stock({name:'Company ADR'}),null,null,filterSettings(),now).adr,true);
+ const r=riskFacts(stock(),{industry:'생명공학'},null,filterSettings('liquid'),now);assert.equal(r.clinical,null);assert.equal(r.event,null);assert.equal(r.clinicalIndustry,true);assert.equal(riskFacts(stock({name:'Company ADR'}),null,null,filterSettings(),now).adr,null);
 });
 function studyFixture(){const rows=Array.from({length:50},(_,i)=>({asOf:new Date(Date.UTC(2026,9,1+i)).toISOString().slice(0,10),open:100,high:103,low:98,close:101,volume:100})),frames=rows.map(p=>({...p,atr:3,ema8:100,ema14:99,ema21:98,ema55:97,volumeRatio:1,trade:{initialStop:95,tp1:110,tp2:120}})),guide={frames,events:[{key:'breakoutEntry',asOf:rows[25].asOf}]};return{rows,guide};}
 test('historical filters cannot use present capitalization, market percentiles or sector classifications as past strength',()=>{

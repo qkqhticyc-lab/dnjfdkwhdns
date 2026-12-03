@@ -1,17 +1,22 @@
 import{sectorStrengthInputs,sectorStrength}from'./sector-strength-core.mjs';
 import{rankScreenItem}from'./screener-rank.mjs';
 import{typedVolumeAssessment}from'./screen-feature-inputs.mjs';
-export const FILTER_VERSION=3;
-export const PRESET_LABELS={legacy:'기존형',liquid:'유동성 우선',leaders:'주도주 우선',strict:'엄격 선별',custom:'사용자 설정'};
+import{screenEntryType}from'./entry-types.mjs';
+export const FILTER_VERSION=4;
+export const FILTER_RULESET='leaders-basic-volume-v4';
+export const PRESET_LABELS={legacy:'기존형',liquid:'유동성 우선',leaders:'주도주 우선',strict:'엄격 선별'};
+export const STRICT_DESCRIPTION='주도주 조건과 유형별 거래량 조건을 함께 통과한 후보입니다.';
 export const FILTER_COMPARISON_LABELS={...PRESET_LABELS,leadersPrevious:'주도주 우선 · 변경 전'};
-export const NEW_LIQUIDITY={KR:{basic:{cap:3e11,average:2e10,median:1e10},strict:{cap:1e12,average:5e10,median:2.5e10}},US:{basic:{cap:2e9,average:5e7,median:2.5e7},strict:{cap:1e10,average:1e8,median:5e7}},JP:{basic:{cap:3e11,average:2e9,median:1e9},strict:{cap:1e12,average:5e9,median:2.5e9}}};
+export const NEW_LIQUIDITY={KR:{basic:{cap:3e11,average:2e10,median:1e10}},US:{basic:{cap:2e9,average:5e7,median:2.5e7}},JP:{basic:{cap:3e11,average:2e9,median:1e9}}};
 export function liquidityMode(settings){return settings.preset==='legacy'?'standard':settings.liquidityMode==='custom'&&!settings.liquidityEnabled?'all':settings.liquidityMode|| (settings.liquidityEnabled?'custom':'all');}
 const positive=v=>Number.isFinite(v)&&v>0;
 export const median=a=>{const v=a.filter(Number.isFinite).sort((a,b)=>a-b);return v.length?(v[(v.length-1)>>1]+v[v.length>>1])/2:null;};
 export function filterSettings(preset='legacy'){
- const strict=preset==='strict',active=preset!=='legacy',leaders=preset==='leaders',previous=preset==='leadersPrevious';
- return{version:FILTER_VERSION,preset,scoreVersion:active?'v2':'v1',strict,capEnabled:active,liquidityEnabled:active,liquidityMode:active?'custom':'standard',commonVolume:0,limits:structuredClone(Object.fromEntries(Object.entries(NEW_LIQUIDITY).map(([m,x])=>[m,x[strict?'strict':'basic']]))),rsTop:strict?20:leaders||previous?30:0,sectorMode:strict||previous?'leaders':leaders?'50':'all',sectorLeaderStock:strict||previous,sectorStockBonus:leaders,typedVolume:active?strict?'strict':leaders?'score':'basic':'off',riskReview:active,minTp1R:1,minTp2R:strict?2:1.5,maxUpGap:strict?1:2,maxUpAtr:0,minScore:0,risks:{penny:strict,spac:strict,halted:strict,adr:false,clinical:false,event:false,unknown:false},eventDays:3};
+ if(preset==='custom'||!Object.hasOwn(PRESET_LABELS,preset)&&preset!=='leadersPrevious')preset='leaders';
+ const strict=preset==='strict',active=preset!=='legacy',leaders=preset==='leaders'||strict,previous=preset==='leadersPrevious';
+ return{version:FILTER_VERSION,preset,scoreVersion:active?'v2':'v1',strict,capEnabled:active,liquidityEnabled:active,liquidityMode:active?'custom':'standard',commonVolume:0,limits:structuredClone(Object.fromEntries(Object.entries(NEW_LIQUIDITY).map(([m,x])=>[m,x.basic]))),rsTop:leaders||previous?30:0,sectorMode:previous?'leaders':leaders?'50':'all',sectorLeaderStock:previous,sectorStockBonus:leaders,typedVolume:active?strict?'basic':leaders?'score':'basic':'off',riskReview:active,minTp1R:1,minTp2R:1.5,maxUpGap:2,maxUpAtr:0,minScore:0,risks:{penny:strict,spac:strict,halted:strict,adr:false,clinical:false,event:false,unknown:false},eventDays:3};
 }
+export function migrateFilterSettings(saved){const preset=typeof saved==='string'?saved:saved?.preset||'legacy';return filterSettings(Object.hasOwn(PRESET_LABELS,preset)?preset:'leaders');}
 export function benchmarkId(p){return p.market==='US'?'SPY':p.market==='JP'?'TOPIX':p.market==='KR'?/KOSDAQ|코스닥/i.test(p.group||p.exchange)?'KOSDAQ':/KOSPI|코스피/i.test(p.group||p.exchange)?'KOSPI':null:null;}
 export function percentiles(entries,minCount=20){
  const valid=entries.filter(p=>Number.isFinite(p.value)).sort((a,b)=>a.value-b.value),out=new Map();if(valid.length<minCount)return out;
@@ -71,7 +76,7 @@ export function rankV2(item,context,settings=filterSettings('liquid')){
 export function riskFacts(item,sector,earnings,settings,now=Date.now()){
  const name=item.name||'',record=(earnings?.items||[]).find(e=>e.market===item.market&&e.symbol===item.symbol&&!e.stale),date=new Date(now).toISOString().slice(0,10),events=[record?.announcedOn,record?.upcoming?.announcedOn].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))),window=settings.eventDays*86400000;
  const event=events.length?events.some(d=>Math.abs(Date.parse(d)-Date.parse(date))<=window):null;
- return{penny:item.market==='US'&&Number.isFinite(item.price)?item.price<5:false,spac:/스팩|기업인수목적|\bSPAC\b/i.test(name)?true:null,halted:item.listingRisk?.tradable===false?true:item.listingRisk?.tradable===true&&Number.isFinite(item.liquidity?.activeDays)?item.liquidity.activeDays<15:null,adr:/\bADR\b|예탁증서|American Depositary/i.test(name)?true:null,clinical:typeof item.riskClassification?.clinicalDependent==='boolean'?item.riskClassification.clinicalDependent:null,clinicalIndustry:/바이오|생명공학|biotech/i.test(sector?.industry||''),event,eventDates:events};
+ return{penny:item.market==='US'&&Number.isFinite(item.price)?item.price<5:false,spac:item.profile?.instrument?.spac===true||/스팩|기업인수목적|\bSPAC\b/i.test(name)?true:null,halted:item.listingRisk?.tradable===false?true:item.listingRisk?.tradable===true&&Number.isFinite(item.liquidity?.activeDays)?item.liquidity.activeDays<15:null,adr:typeof item.profile?.instrument?.adr==='boolean'?item.profile.instrument.adr:null,clinical:typeof item.riskClassification?.clinicalDependent==='boolean'?item.riskClassification.clinicalDependent:null,clinicalIndustry:/바이오|생명공학|biotech/i.test(sector?.industry||''),event,eventDates:events};
 }
 export function applyV2Filters(item,context,settings,{latestDate,earnings,sector,now=Date.now()}={}){
  if(settings.preset==='legacy')return{pass:true,reasons:[],missing:[],incomparable:[],checks:[]};const reasons=[],missing=[],incomparable=[],checks=[],limits=settings.limits[item.market];let stage='liquidity';const require=(ok,reason,known=true,status)=>{checks.push({stage,pass:!!ok,reason,known,status});if(!ok){reasons.push(reason);if(status==='incomparable')incomparable.push(reason);else if(!known)missing.push(reason);}};
@@ -80,9 +85,9 @@ export function applyV2Filters(item,context,settings,{latestDate,earnings,sector
  stage='stockRS';if(settings.rsTop>0)require(Number.isFinite(context?.rs?.windows[20]?.percentile)&&context.rs.windows[20].percentile>=100-settings.rsTop,'종목 RS',Number.isFinite(context?.rs?.windows[20]?.percentile));
  stage='sectorStrength';if(settings.sectorMode!=='all'){const g=context?.sector;require(settings.sectorMode==='leaders'?['leader','improving'].includes(g?.state):Number.isFinite(g?.percentile)&&g.percentile>=100-Number(settings.sectorMode),'섹터 강도',Number.isFinite(g?.score)&&Number.isFinite(g?.percentile));}
  stage='sectorRS';if(settings.sectorLeaderStock)require(Number.isFinite(context?.rs?.windows[20]?.sectorExcess)&&context.rs.windows[20].sectorExcess>=0,'섹터 내 소외 종목',Number.isFinite(context?.rs?.windows[20]?.sectorExcess));
- const volume=typedVolumeAssessment(item.screenFeatures?.signalVolume,settings.typedVolume==='strict');stage='volume';if(!['off','score'].includes(settings.typedVolume))require(volume.pass,'진입 유형별 거래량',volume.known,volume.status);
+ const volume=typedVolumeAssessment(item.screenFeatures?.signalVolume,settings.typedVolume==='strict',{type:item.screenSubject==='candidate'?'reboundCandidate':screenEntryType(item.signal),distinguishUnset:settings.preset==='strict'});stage='volume';if(!['off','score'].includes(settings.typedVolume))require(volume.pass,volume.status==='unset'?'해당 유형의 거래량 기준 미설정':'진입 유형별 거래량',volume.known,volume.status);
  stage='other';const rank=rankV2(item,context,settings);if(settings.minScore>0){const chosen=settings.scoreVersion==='v1'?rankScreenItem(item):rank;require(chosen?.score>=settings.minScore,settings.scoreVersion.toUpperCase()+' 점수',!!chosen);}
  stage='riskReward';const review=entryReview(item,settings,{latestDate,now});if(settings.riskReview)require(review.status==='review','현재 손익비·진입 부담',review.known&&!review.stale);
- stage='other';const risk=riskFacts(item,sector,earnings,settings,now);for(const key of['penny','spac','halted','adr','clinical','event'])if(settings.risks[key])require(risk[key]!==true&&(!settings.risks.unknown||risk[key]!==null),'특수 위험 '+key,risk[key]!==null);
+ stage='risk';const risk=riskFacts(item,sector,earnings,settings,now);for(const key of['penny','spac','halted','adr','clinical','event'])if(settings.risks[key])require(risk[key]!==true&&(!settings.risks.unknown||risk[key]!==null),'특수 위험 '+key,risk[key]!==null);
  return{pass:!reasons.length,reasons,missing,incomparable,checks,rank,review,risk,volume};
 }
