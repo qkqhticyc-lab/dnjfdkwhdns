@@ -1,7 +1,26 @@
 import test from'node:test';import assert from'node:assert/strict';
-import{aggregateFourHours,mergeFourHourHistory}from'../reversal-core.mjs';import{analyzeStrategy}from'../strategy-core.mjs';
+import{aggregateFourHours,mergeFourHourHistory,collectFifteenMinuteHistory}from'../reversal-core.mjs';import{analyzeStrategy}from'../strategy-core.mjs';
 const id={market:'US',symbol:'TEST',currency:'USD',timezone:'America/New_York'};
 function raw(step=1800,day='2026-11-23T14:30Z',duration=6.5){const start=Date.parse(day)/1000,end=start+duration*3600,ts=Array.from({length:Math.ceil((end-start)/step)},(_,i)=>start+i*step);return{chart:{result:[{meta:{symbol:'TEST',currency:'USD',exchangeTimezoneName:'America/New_York',dataGranularity:step===1800?'30m':'1h',regularMarketTime:end,tradingPeriods:[[{start,end}]]},timestamp:ts,indicators:{quote:[{open:ts.map(()=>100),high:ts.map(()=>102),low:ts.map(()=>99),close:ts.map(()=>101),volume:ts.map(()=>step/1800*10)}]}}]}};}
+test('15-minute source leaves regular-session gaps unfilled and labels its active bar',async()=>{
+ const payload=raw(900),result=payload.chart.result[0];
+ result.meta.dataGranularity='15m';
+ result.indicators.quote[0].open[1]=null;
+ const now=new Date('2026-11-23T15:05:00Z');
+ const fetcher=async url=>{
+  const params=new URL(url).searchParams;
+  assert.equal(params.get('interval'),'15m');
+  assert.equal(params.get('includePrePost'),'false');
+  return Response.json(payload);
+ };
+ const chart=await collectFifteenMinuteHistory(id,fetcher,now);
+ assert.equal(chart.incomplete,1);
+ assert.deepEqual(chart.history.map(row=>[row.start,row.provisional,!!row.gapBefore,row.volume]),[
+  ['2026-11-23T14:30:00.000Z',false,false,5],['2026-11-23T15:00:00.000Z',true,true,5],
+ ]);
+ result.meta.dataGranularity='30m';
+ await assert.rejects(collectFifteenMinuteHistory(id,fetcher,now),/No fifteen-minute history/);
+});
 test('hourly US history respects session-anchored four-hour and shortened closing buckets',()=>{const g=aggregateFourHours(raw(3600),id,new Date('2026-11-24'),true);assert.equal(g.history.length,2);assert.equal(g.history[0].durationMinutes,240);assert.equal(g.history[1].durationMinutes,150);assert.equal(g.history[0].volume,80);assert.throws(()=>aggregateFourHours(raw(3600),{...id,market:'JP'},new Date()),/Invalid/);});
 test('complete hourly source repairs a missing recent bucket without double counting volume',()=>{const h=aggregateFourHours(raw(3600),id,new Date('2026-11-24'),true),p=raw();p.chart.result[0].indicators.quote[0].open[0]=null;const recent=aggregateFourHours(p,id,new Date('2026-11-24'),true),m=mergeFourHourHistory(h,recent);assert.equal(m.history.length,2);assert.equal(m.history[0].sourceInterval,'1h');assert.equal(m.history[1].sourceInterval,'30m');assert.equal(m.repaired,1);assert.equal(m.history.filter(p=>p.gapBefore).length,0);assert.equal(m.history[0].volume,80);assert.equal(m.history[1].volume,50);});
 test('a real hole in both sources remains missing and resets trade continuity',()=>{const a=raw(3600),b=raw();a.chart.result[0].indicators.quote[0].open[0]=null;b.chart.result[0].indicators.quote[0].open[0]=null;const m=mergeFourHourHistory(aggregateFourHours(a,id,new Date('2026-11-24'),true),aggregateFourHours(b,id,new Date('2026-11-24'),true));assert.equal(m.history.length,1);assert.equal(m.incomplete,1);assert.equal(m.history[0].start,new Date((b.chart.result[0].meta.tradingPeriods[0][0].start+14400)*1000).toISOString());});

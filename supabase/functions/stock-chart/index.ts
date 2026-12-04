@@ -11,7 +11,7 @@ Deno.serve(async req=>{
  try{chartSymbols(market,symbol,exchange);if(!['1mo','3mo','6mo','1y','2y'].includes(range)||currency&&!({KR:['KRW'],US:['USD'],HK:['HKD','CNY','USD'],JP:['JPY']} as Record<string,string[]>)[market]?.includes(currency))throw Error();}
  catch{return new Response(JSON.stringify({error:'Invalid chart request'}),{status:400,headers:{...headers,'Cache-Control':'no-store'}});}
  const live=q.get('live')==='1',frame=q.get('frame')||'daily';
- if(!['daily','fourHour'].includes(frame))return new Response('{}',{status:400,headers});
+ if(!['daily','fourHour','fifteenMinute'].includes(frame)||frame==='fifteenMinute'&&!live)return new Response('{}',{status:400,headers});
  const key=JSON.stringify([market,symbol,range,exchange,currency,live,frame]);
  try{
   let value=cache.get(key);if(!value||value.expires<Date.now()){

@@ -28,7 +28,7 @@ export function guideView(data,options={}){
  section.append(head,el('p','가격·거래량·이동평균·매매 신호를 함께 봅니다. 진행 봉의 잠정 신호는 가격 변화에 따라 사라질 수 있습니다.','guide-note'));
  const toggleControls=el('div',null,'guide-toggle-controls');
  const controls=el('div',null,'guide-controls'),tabs=el('div',null,'guide-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','보조지표 봉 주기');
- for(const[key,label]of[['daily','일봉'],['fourHour','4시간봉']]){const b=el('button',label);b.type='button';b.dataset.guideFrame=key;b.onclick=()=>{if(options.onFrame)options.onFrame(key);else{prefs.frame=key;draw();}};tabs.append(b);}
+ for(const[key,label]of[['daily','일봉'],['fourHour','4시간봉'],...(options.allowFifteenMinute?[['fifteenMinute','15분봉']]:[])]){const b=el('button',label);b.type='button';b.dataset.guideFrame=key;b.onclick=()=>{if(options.onFrame)options.onFrame(key);else{prefs.frame=key;draw();}};tabs.append(b);}
  const range=el('label','표시 봉 수 '),select=el('select');select.setAttribute('aria-label','보조지표 표시 봉 수');for(const count of[22,60,66,120,132,240,252,500]){const o=el('option',count===500?'전체 (최대 500봉)':count+'봉');o.value=count;select.append(o);}select.value=prefs.count;select.onchange=()=>{prefs.count=+select.value;draw();};range.append(select);controls.append(tabs);if(!options.range)controls.append(range);
  for(const[key,label]of[['averages','이동평균'],['signals','신호 표시'],['patterns','삼각수렴·박스 패턴'],['levels','신호 진입가·TP']]){const l=el('label'),input=el('input');input.type='checkbox';input.checked=prefs[key];input.dataset.guideToggle=key;input.onchange=()=>{prefs[key]=input.checked;draw();};l.append(input,document.createTextNode(label));toggleControls.append(l);}if(options.settingsHost)options.settingsHost.replaceChildren(toggleControls);else controls.append(toggleControls);section.append(controls);
  const volumeLabel=el('label','거래량 영역 '),volumeControl=el('input');volumeControl.type='range';volumeControl.min='1';volumeControl.max='50';volumeControl.step='1';volumeControl.value=Math.round(prefs.volumeFraction*100);volumeControl.setAttribute('aria-label','거래량 영역 높이');volumeControl.dataset.volumeControl='';volumeControl.oninput=()=>{prefs.volumeFraction=+volumeControl.value/100;redraw();};const saveVolume=()=>{try{localStorage.setItem('chart-volume-fraction-v1',String(prefs.volumeFraction));}catch{}};volumeControl.onchange=saveVolume;volumeLabel.append(volumeControl);(options.settingsHost||toggleControls).append(volumeLabel);
@@ -57,20 +57,32 @@ export function guideView(data,options={}){
   const frame=data.frameInfo||data.reversals?.[prefs.frame],guide=data.guide||frame?.guide;
   if(!guide?.frames?.length){content.append(el('p',frame?.reason||'이 주기의 보조지표 자료가 없습니다. 분석 다시 불러오기로 확인해 주세요.','guide-notice'));return;}
   const eventLabel=(key,at)=>key==='pyramid'?'피라미딩 '+(guide.events.find(e=>e.key===key&&e.asOf===at)?.count||1)+'차':ENTRY_KEYS.includes(key)?entryTrigger(guide.frames,guide.frames.findIndex(p=>p.asOf===at),key).label:GUIDE_RULES.find(r=>r.key===key)?.label;
-  let frames=guide.frames.slice(-Math.min(prefs.count,500));if(options.range){const end=new Date(guide.frames.at(-1).asOf),months=({'1mo':1,'3mo':3,'6mo':6,'1y':12,'2y':24})[options.range];end.setUTCMonth(end.getUTCMonth()-months);frames=guide.frames.filter(p=>Date.parse(p.asOf)>=end.getTime()).slice(frame.timeframe==='4h'?-1200:-500);}
+  const intraday=frame.timeframe!=='1d';
+  let frames=guide.frames.slice(-Math.min(prefs.count,500));
+  if(options.range==='5d'){
+   const format=new Intl.DateTimeFormat('sv-SE',{timeZone:frame.timezone||'UTC'});
+   const dates=new Set();
+   let first=guide.frames.length-1;
+   for(;first>=0;first--){
+    const row=guide.frames[first],date=format.format(new Date(row.start||row.asOf));
+    dates.add(date);
+    if(dates.size>5)break;
+   }
+   frames=guide.frames.slice(first+1);
+  }else if(options.range){const end=new Date(guide.frames.at(-1).asOf),months=({'1mo':1,'3mo':3,'6mo':6,'1y':12,'2y':24})[options.range];end.setUTCMonth(end.getUTCMonth()-months);frames=guide.frames.filter(p=>Date.parse(p.asOf)>=end.getTime()).slice(intraday?-1200:-500);}
   if(!view.count)view.count=frames.length;
   const window=viewWindow(guide.frames,view);frames=guide.frames.slice(window.start,window.end);
-  const last=guide.frames.at(-1),title=el('div',null,'guide-latest');title.append(el('strong',trendLabel[last.trend],'guide-trend guide-'+last.trend),el('span',(last.provisional?'진행 봉 · 잠정 ':'최근 마감봉 ')+price(last.close)+' '+data.currency),el('span',(last.start?when(last.start,frame)+' → ':'')+when(last.asOf,frame)+(frame.timeframe==='4h'?' (현지)':'')));content.append(title);
+  const last=guide.frames.at(-1),title=el('div',null,'guide-latest');title.append(el('strong',trendLabel[last.trend],'guide-trend guide-'+last.trend),el('span',(last.provisional?'진행 봉 · 잠정 ':'최근 마감봉 ')+price(last.close)+' '+data.currency),el('span',(last.start?when(last.start,frame)+' → ':'')+when(last.asOf,frame)+(intraday?' (현지)':'')));content.append(title);
   const active=last.active.map(k=>GUIDE_RULES.find(r=>r.key===k).label);content.append(el('p','현재 충족 조건: '+(active.join(' · ')||'없음')+' · RSI '+num(last.rsi,1)+' · ATR '+num(last.atr,data.currency==='KRW'?0:2)+' · 거래량 '+(last.volumeRatio==null?'비교 자료 부족':num(last.volumeRatio)+'배'),'guide-note'));
   if(frame.status==='stale'||data.status==='stale')content.append(el('p','새 자료 연결 지연 · 이전 분석과 원래 기준 시각을 유지합니다.','guide-notice'));
   content.append(el('p',frame.sessionNote||'진행 봉 포함 · 30초마다 조회','guide-note'));
-  if(frame.sourceThrough)content.append(el('p',(frame.timeframe==='4h'?'분봉 기준 ':'가격·일봉 조회 기준 ')+new Date(frame.sourceThrough).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST · 제공처 지연 가능','guide-note'));
+  if(frame.sourceThrough)content.append(el('p',(intraday?'분봉 기준 ':'가격·일봉 조회 기준 ')+new Date(frame.sourceThrough).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST · 제공처 지연 가능','guide-note'));
   const candidate=reboundCandidate(guide.frames.slice(0,window.end)),support=frames.at(-1).supportBounce;
   if(candidate){const note=el('div',null,'guide-bounce guide-notice');note.dataset.reboundCandidate='true';note.append(el('strong','지지 반등 후보 · '+candidate.pattern),el('p','지지 관찰 '+price(candidate.lower)+' ~ '+price(candidate.upper)+' '+data.currency+' · 무효 기준 '+price(support.floor)),el('p',candidate.checks.filter(c=>c.met).map(c=>c.label).join(' · ')),el('p',candidate.blocked.join(' · ')),el('p','가격이 싸다는 이유로 매수하지 않습니다. 회복 조건 확인 전이며 승률 검증 중입니다.'));content.append(note);}
   else if(support?.state==='invalidated')content.append(el('p','지지 하단 종가 이탈로 반등 후보가 무효화됐습니다.','guide-notice'));
-  if(frame.timeframe==='4h'&&guide.indicatorBasis==='observed-bars')content.append(el('p','중간 누락이 있어 이평선은 수신한 유효봉으로 계산합니다. 누락 구간의 거래 추적은 초기화하며 이후 20봉은 신규 진입을 보류합니다.'+(guide.gapGuardRemaining?' 현재 '+guide.gapGuardRemaining+'봉 더 확인 대기.':''),'guide-note'));
+  if(intraday&&guide.indicatorBasis==='observed-bars')content.append(el('p','중간 누락이 있어 이평선은 수신한 유효봉으로 계산합니다. 누락 구간의 거래 추적은 초기화하며 이후 20봉은 신규 진입을 보류합니다.'+(guide.gapGuardRemaining?' 현재 '+guide.gapGuardRemaining+'봉 더 확인 대기.':''),'guide-note'));
   const trade=frames.at(-1).trade,plan=buildTradePlan(guide.frames.slice(0,window.end),{maxRiskPct:prefs.maxRiskPct}),distance=v=>Number.isFinite(v)?((v/plan.entry-1)*100>=0?'+':'')+num((v/plan.entry-1)*100,2)+'%':'—';
-  if(options.dashboardHost)content.append(entryReviewCard(guide.frames.slice(0,window.end),{currency:data.currency,timeframe:frame.timeframe,stale:frame.status==='stale'||data.status==='stale'||data.quote?.status==='stale',historical:!view.follow,maxRiskPct:prefs.maxRiskPct,quotePrice:data.quote?.price}));
+  if(options.dashboardHost)content.append(entryReviewCard(guide.frames.slice(0,window.end),{currency:data.currency,timeframe:frame.timeframe,stale:frame.status==='stale'||data.status==='stale'||data.quote?.status==='stale',historical:!view.follow,maxRiskPct:prefs.maxRiskPct,quotePrice:data.quote?.price,schedule:options.schedule}));
   const signal=entrySnapshot(guide,frames.at(-1).asOf),signalCard=el('div',null,'guide-entry');signalCard.dataset.entryStatus=signal?.status||'none';signalCard.dataset.entryType=signal?.entryType||'none';
   signalCard.append(el('h3',view.follow?'최근 진입 신호':'이 시점까지의 최근 진입 신호'));
   if(signal){
@@ -79,7 +91,7 @@ export function guideView(data,options={}){
    signalCard.append(el('span',state,'guide-entry-state'));const cells=el('div',null,'guide-entry-grid');
    const quote=chartPriceSummary(data),useQuote=view.follow&&quote?.source==='quote'&&Number.isFinite(Date.parse(quote.priceDate))&&Date.parse(quote.priceDate)>=Date.parse(signal.referenceAt),referencePrice=useQuote?quote.price:signal.referencePrice,referenceAt=useQuote?quote.priceDate:signal.referenceAt;
    for(const[key,label,value,note]of[
-    ['date',signal.entryLabel+' 신호',when(signal.asOf,frame),frame.timeframe==='4h'?'4시간봉 · 현지 시간':'일봉'],
+    ['date',signal.entryLabel+' 신호',when(signal.asOf,frame),intraday?(frame.timeframe==='15m'?'15분봉':'4시간봉')+' · 현지 시간':'일봉'],
     ['price','신호 기준 진입가',signal.entry,signal.provisional?'진행 봉 가격 · 마감 전 변경 가능':'신호 발생 봉의 종가'],
     ['tp1','TP1',signal.tp1,signal.tp1Hit?'신호 이후 고가 도달 확인':'신호 당시 고정 · 1.5R'],
     ['tp2','TP2',signal.tp2,signal.tp2Hit?'신호 이후 고가 도달 확인':'신호 당시 고정 · 2.5R'],

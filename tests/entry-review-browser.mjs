@@ -39,11 +39,11 @@ try {
     await page.evaluate(frames => window.renderReview(frames.slice(-80), {currency: 'KRW', timeframe: '4h'}), sampleFrames);
     assert.equal(await page.locator('[data-review-metric=loss]').count(), 0);
     assert.match(await page.locator('.entry-review-history-pending').textContent(), /4시간봉 10개/);
-    assert.equal(await page.locator('.entry-review-burden>strong').textContent(), '주의');
+    assert.equal(await page.locator('.entry-review-burden').count(), 0);
     await page.evaluate(frames => window.renderReview(frames, {currency: 'KRW', stale: true}), sampleFrames);
     assert.match(await page.locator('.entry-review-verdict').textContent(), /갱신 대기/);
     assert.equal(await page.locator('[data-review-metric=loss]').count(), 0);
-    assert.equal(await page.locator('.entry-review-burden>strong').textContent(), '시세 갱신 대기');
+    assert.equal(await page.locator('.entry-review-burden').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     let failRefresh = false;
     await page.route('**/functions/v1/stock-chart?**', route => {
@@ -69,7 +69,7 @@ try {
     await page.locator('#chart-refresh').click();
     await page.waitForFunction(() => document.querySelector('.entry-review-verdict')?.textContent === '시세 갱신 대기');
     assert.equal(await page.locator('[data-review-metric=loss]').count(), 0);
-    assert.equal(await page.locator('.entry-review-burden>strong').textContent(), '시세 갱신 대기');
+    assert.equal(await page.locator('.entry-review-burden').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
     await page.close();

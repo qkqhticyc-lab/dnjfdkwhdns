@@ -1,5 +1,5 @@
-import {collectStockChart,chartSymbols,localDate} from './quotes-core.mjs';
-import {collectFourHourHistory,analyzeReversal} from './reversal-core.mjs';
+import {collectStockChart,localDate} from './quotes-core.mjs';
+import {collectFifteenMinuteHistory,collectFourHourHistory,analyzeReversal} from './reversal-core.mjs';
 import {analyzeStrategy} from './strategy-core.mjs';
 import {wilderRange} from './technical-core.mjs';
 const clock=(at,zone)=>new Intl.DateTimeFormat('en-GB',{timeZone:zone,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(new Date(at));
@@ -19,9 +19,19 @@ export function liveDailyRows(own,now=new Date()){
  return rows;
 }
 export async function collectLiveChart(request,fetcher=fetch,now=new Date(),loader=collectStockChart){
- const own=await loader({...request,range:'2y',includeQuote:true},fetcher),daily=liveDailyRows(own,now);
+ const fifteenMinute=request.frame==='fifteenMinute';
+ const timeframe=fifteenMinute?'15m':request.frame==='fourHour'?'4h':'1d';
+ const own=await loader({...request,range:fifteenMinute?'1mo':'2y',includeQuote:true},fetcher),daily=liveDailyRows(own,now);
  let rows=daily,sourceThrough=daily.at(-1)?.observedAt,source=own.source,sessionNote='정규장 일봉 · 당일 진행 봉 포함. 가격은 동일 거래일 정규장 시세로 보완하며 거래량은 일봉 제공값입니다.',status='ok',reason=null,gaps=0;
- if(request.frame==='fourHour'){
+ if(fifteenMinute){
+  rows=[];status='unavailable';reason='15분봉을 가져오지 못했습니다. 다시 불러오거나 다른 봉 주기를 선택해 주세요.';
+  sessionNote='정규장 15분봉 · 장외거래 제외 · 마지막 진행 봉은 잠정';
+  try{
+   const result=await collectFifteenMinuteHistory(own,fetcher,now);
+   rows=result.history;gaps=result.incomplete;sourceThrough=result.sourceThrough;source=result.source;status='ok';
+   reason=gaps?'누락된 15분봉 '+gaps+'개를 제외했습니다.':null;
+  }catch{}
+ }else if(request.frame==='fourHour'){
   rows=[];status='unavailable';reason='4시간봉 제공 연결 지연. 일봉으로 전환하거나 다시 불러와 주세요.';
   try{
    const merged=await collectFourHourHistory(own,fetcher,now,true);
@@ -30,6 +40,6 @@ export async function collectLiveChart(request,fetcher=fetch,now=new Date(),load
    sessionNote='정규장 시작 기준 4시간봉 · '+(merged.method.endsWith('multiresolution')?'최대 2년 시간봉에 최근 30분봉 우선 적용 · ':'최근 30분봉 집계 · ')+(merged.repaired?'누락 '+merged.repaired+'개 구간은 완전한 시간봉으로 확인 · ':'')+'진행 봉 포함 · 장 끝은 단축봉. '+(own.market==='KR'?'국내 제공 구간은 통상 09:00~15:00이며 이후 30분은 미제공. ':'')+'현재가와 분봉 제공 시각은 다를 수 있습니다.';
   }catch{}
  }
- const continuous=rows.slice(Math.max(0,rows.findLastIndex(p=>p.gapBefore))),guide=analyzeStrategy(rows,{observedIndicators:request.frame==='fourHour'}),reversal=analyzeReversal(continuous);
- return{...own,range:request.range||'6mo',frame:request.frame||'daily',liveVersion:2,guide,metrics:wilderRange(continuous),frameInfo:{status,reason,gaps,timeframe:request.frame==='fourHour'?'4h':'1d',timezone:own.timezone,source,sourceThrough,sessionNote},reversal,bars:rows.map(p=>({...p,date:p.asOf})),asOf:rows.at(-1)?.asOf||null};
+ const continuous=rows.slice(Math.max(0,rows.findLastIndex(p=>p.gapBefore))),guide=analyzeStrategy(rows,{observedIndicators:timeframe!=='1d'}),reversal=analyzeReversal(continuous);
+ return{...own,range:request.range||'6mo',frame:request.frame||'daily',liveVersion:2,guide,metrics:wilderRange(continuous),frameInfo:{status,reason,gaps,timeframe,timezone:own.timezone,source,sourceThrough,sessionNote},reversal,bars:rows.map(p=>({...p,date:p.asOf})),asOf:rows.at(-1)?.asOf||null};
 }
