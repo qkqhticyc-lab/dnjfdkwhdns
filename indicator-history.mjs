@@ -9,8 +9,10 @@ export function parseIntraday(symbol,data,now=new Date()){
 }
 export function mergeThreeDay(history,live){
  if(!history?.points?.length)return live?.points||[];
- // Merge only the same Reuters identity/provider. Yahoo series remain separate.
- return lastThreeDays(history.provider==='naver'&&history.code===live?.code?[...history.points,...(live.points||[])]:history.points);
+ // Merge only the same provider and instrument. Yahoo series remain separate.
+ const sameProvider=history.provider==='naver' ? !live?.provider||live.provider==='naver'
+  : history.provider==='bitstamp'&&live?.provider==='bitstamp';
+ return lastThreeDays(sameProvider&&history.code===live?.code?[...history.points,...(live.points||[])]:history.points);
 }
 export async function collectIndicatorHistory(fetcher=fetch,now=new Date()){
  const items=Array(12);let cursor=0;
