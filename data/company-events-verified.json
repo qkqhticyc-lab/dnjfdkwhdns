@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "collectedAt": "2026-12-04T02:27:22.491Z",
+  "items": [
+    {
+      "market": "US",
+      "symbol": "LLY",
+      "title": "Lilly Innovation Day 2026",
+      "kind": "company",
+      "date": "2026-12-07",
+      "time": "09:00–13:00 ET",
+      "url": "https://investor.lilly.com/events/event-details/lilly-innovation-day-2026",
+      "startsAt": "2026-12-07T14:00:00.000Z",
+      "endsAt": "2026-12-07T18:00:00.000Z",
+      "checkedAt": "2026-12-04T02:27:22.491Z"
+    },
+    {
+      "market": "US",
+      "symbol": "AMD",
+      "title": "Barclays 24th Annual Global Technology Conference",
+      "kind": "company",
+      "date": "2026-12-09",
+      "time": "12:55–13:55 ET",
+      "url": "https://ir.amd.com/news-events/ir-calendar/detail/20261209-barclays-24th-annual-global-technology-conference",
+      "startsAt": "2026-12-09T17:55:00.000Z",
+      "endsAt": "2026-12-09T18:55:00.000Z",
+      "checkedAt": "2026-12-04T02:27:22.491Z"
+    },
+    {
+      "market": "US",
+      "symbol": "AVGO",
+      "title": "Q4 2026 Broadcom Earnings Conference Call",
+      "kind": "earnings",
+      "date": "2026-12-09",
+      "time": "17:00 ET",
+      "url": "https://investors.broadcom.com/events/event-details/q4-2026-broadcom-earnings-conference-call",
+      "startsAt": "2026-12-09T22:00:00.000Z",
+      "endsAt": null,
+      "checkedAt": "2026-12-04T02:27:22.491Z"
+    },
+    {
+      "market": "US",
+      "symbol": "CRWD",
+      "title": "Wells Fargo TMT Summit",
+      "kind": "company",
+      "date": "2026-12-08",
+      "time": "15:00 ET",
+      "url": "https://ir.crowdstrike.com/events/event-details/wells-fargo-tmt-summit",
+      "startsAt": "2026-12-08T20:00:00.000Z",
+      "endsAt": null,
+      "checkedAt": "2026-12-04T02:27:22.491Z"
+    },
+    {
+      "market": "US",
+      "symbol": "CRWD",
+      "title": "Barclays Global Technology Conference",
+      "kind": "company",
+      "date": "2026-12-10",
+      "time": "12:20 ET",
+      "url": "https://ir.crowdstrike.com/events/event-details/barclays-global-technology-conference-0",
+      "startsAt": "2026-12-10T17:20:00.000Z",
+      "endsAt": null,
+      "checkedAt": "2026-12-04T02:27:22.491Z"
+    }
+  ]
+}

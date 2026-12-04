@@ -10,7 +10,7 @@ export function chartSchedule(item, earnings, companyEvents, now=new Date()){
  const next=record?.upcoming;
  const events=(companyEvents?.items||[]).filter(event=>
   event.market===item.market&&event.symbol===item.symbol&&near(event.date)
-  &&['company','earnings'].includes(event.kind)&&now-Date.parse(event.checkedAt)<=48*3600000
+  &&['company','earnings'].includes(event.kind)&&now-Date.parse(event.checkedAt)<=(event.cached?14*24:48)*3600000
   &&(!event.startsAt||Date.parse(event.endsAt||event.startsAt)>now.getTime())
  ).map(event=>({...event,title:event.kind==='earnings'
   ?(/call|webcast/i.test(event.title)?'실적 설명회 · ':'실적 발표 · ')+event.title:event.title}));

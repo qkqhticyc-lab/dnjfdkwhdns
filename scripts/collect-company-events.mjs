@@ -1,4 +1,4 @@
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {upcomingCalendarLinks,parseCompanyCalendar} from '../company-events-core.mjs';
 
 const sources=[
@@ -16,6 +16,7 @@ const get=async url=>{
 };
 const previous=await fetch('https://qkqhticyc-lab.github.io/dnjfdkwhdns/data/company-events.json',{signal:AbortSignal.timeout(8000)})
   .then(r=>r.ok?r.json():null).catch(()=>null);
+const verified=JSON.parse(await readFile(new URL('../data/company-events-verified.json',import.meta.url),'utf8'));
 const results=await Promise.all(sources.map(async source=>{
   try{
     const links=upcomingCalendarLinks(await get(source.url),source.url);
@@ -24,7 +25,13 @@ const results=await Promise.all(sources.map(async source=>{
     return results.flatMap(r=>r.value).map(event=>({...event,checkedAt:collectedAt}));
   }catch(error){
     console.warn(source.symbol+' '+error.message);
-    return (previous?.items||[]).filter(row=>row.market===source.market&&row.symbol===source.symbol&&now-Date.parse(row.checkedAt)<=48*3600000);
+    const kept=new Map();
+    for(const row of [...verified.items,...previous?.items||[]]){
+      if(row.market!==source.market||row.symbol!==source.symbol||now-Date.parse(row.checkedAt)>14*86400000)continue;
+      const key=row.date+':'+row.title;
+      if(!kept.has(key)||row.checkedAt>kept.get(key).checkedAt)kept.set(key,{...row,cached:true});
+    }
+    return [...kept.values()];
   }
 }));
 const items=results.flat().filter(p=>p.date>=today&&p.date<=new Date(+now+16*86400000).toISOString().slice(0,10));
