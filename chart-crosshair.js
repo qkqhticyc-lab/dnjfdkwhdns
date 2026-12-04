@@ -1,7 +1,7 @@
 const namespace = 'http://www.w3.org/2000/svg';
 
 export function priceCrosshair(chart, {left, right, top, bottom, min, max, format,
-  interactive = true, labelWidth = 88, fontSize = 11, color = '#a9bdc8'} = {}) {
+  interactive = true, labelWidth = 88, labelGap = 0, fontSize = 11, color = '#a9bdc8'} = {}) {
   const width = chart.viewBox.baseVal.width;
   const create = (tag, attributes) => {
     const element = document.createElementNS(namespace, tag);
@@ -11,7 +11,7 @@ export function priceCrosshair(chart, {left, right, top, bottom, min, max, forma
   const group = create('g', {'data-price-crosshair': '', visibility: 'hidden', 'pointer-events': 'none', 'aria-hidden': 'true'});
   const line = create('line', {'data-price-crosshair-line': '', x1: left, x2: right, stroke: color, 'stroke-width': 1, 'stroke-dasharray': '3 4'});
   const boxWidth = Math.min(labelWidth, width - left);
-  const labelX = Math.min(right, width - boxWidth);
+  const labelX = Math.min(right + labelGap, width - boxWidth);
   const background = create('rect', {x: labelX, width: boxWidth, height: 22, rx: 3, fill: '#284553'});
   const label = create('text', {'data-price-crosshair-label': '', x: labelX + boxWidth - 5,
     'text-anchor': 'end', fill: '#ffffff', 'font-size': fontSize, 'font-family': 'sans-serif'});
