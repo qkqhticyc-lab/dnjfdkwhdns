@@ -94,6 +94,10 @@ jobs:
       - run: npm run collect:etfs
       - run: node scripts/refresh-club.mjs
       - run: node scripts/archive-screening.mjs --publication
+      - name: Build tracking index from previously published selections
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-screen-tracking.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: screening-publication-decisions-${{ github.run_id }}-${{ github.run_attempt }}

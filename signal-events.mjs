@@ -12,10 +12,10 @@ export function eventShard(key, count = 32) {
   return hash % count;
 }
 
-export function signalEventHistory(item, guide) {
+export function signalEventHistory(item, guide, lookbackDays = 45) {
   const zone = MARKETS[item.market];
   if (!zone) return [];
-  const cutoff = Date.parse(guide.asOf + 'T00:00:00Z') - 45 * 86400000;
+  const cutoff = Date.parse(guide.asOf + 'T00:00:00Z') - lookbackDays * 86400000;
   const frames = new Map(guide.frames.map((frame, index) => [frame.asOf, index]));
   const active = new Map(), result = [];
   for (const event of guide.events) {

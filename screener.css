@@ -112,3 +112,9 @@ body:not(.screen-candidate-mode) .screen-table th:nth-child(13){width:4%}
  .screen-enhanced-mode .screen-table td:before{content:attr(data-label);display:block;color:#6a7f73;font-size:11px;margin-bottom:3px}.screen-enhanced-mode .screen-table td:first-child{grid-column:1/-1;padding-bottom:10px;border-bottom:1px solid #e0e8e3}.screen-enhanced-mode .screen-table td:first-child:before,.screen-enhanced-mode .screen-table td:last-child:before{display:none}.screen-enhanced-mode .screen-table td:first-child a{white-space:normal}.screen-enhanced-mode .screen-table td:last-child{grid-column:1/-1;display:flex;gap:8px}.screen-enhanced-mode .screen-table td:last-child button{flex:1;min-height:40px}
  .v2-detail-metrics{grid-template-columns:1fr}.v2-presets{display:grid;grid-template-columns:1fr 1fr}.v2-presets button{min-height:42px}.v2-stage-table td:last-child{font-size:11px;line-height:1.6}.v2-stage-table th:first-child{min-width:74px}
 }
+.screen-tracking-switch{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.screen-tracking-switch button{min-height:40px;padding:7px 13px}
+.screen-tracking-switch [aria-pressed=true]{background:#267561;border-color:#267561;color:#fff}
+.screen-tracking-mode :is(#screen-location-basis,.screen-location-options,#screen-filter-details,#screen-coverage,#screen-sector-status,#screen-updated,#screen-market-updated,#screen-refresh-state){display:none}
+.screen-tracking-mode label:has(#screen-min-score),.screen-tracking-mode label:has(#screen-max-gap){display:none}
+.screen-tracking-mode #screen-body td:last-child button{margin-left:6px}

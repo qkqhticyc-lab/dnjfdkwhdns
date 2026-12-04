@@ -13,6 +13,35 @@ import {runFilterFlow} from '../screener-filter-flow.mjs';
 import {normalizeUsProfile,profilePresentation,upcomingEarnings} from '../screener-profile.mjs';
 import {buildScreeningSnapshot,publicationReceipt,firstPublishedSelections,marketOpenAt,evaluateRecordedSelections} from '../screening-history-core.mjs';
 import {historicalMatch,S} from '../enhanced-study-core.mjs';
+import {mergeTrackedSelections,observeTrackedSignal,filterTrackedSignals} from '../screen-tracking-core.mjs';
+
+test('tracking preserves the earliest verified signal despite later price and status; new signals have separate records',()=>{
+ const signal={type:'breakout',date:'2026-12-01',entry:100,tp1:110,tp2:120,initialStop:94};
+ const first={key:'US:TEST',market:'US',symbol:'TEST',name:'Test stock',filterVersion:4,preset:'strict',signal,firstPublishedAt:'2026-12-01T22:00:00Z'};
+ const later={...first,signal:{...signal,entry:105},firstPublishedAt:'2026-12-02T22:00:00Z'};
+ const next={...later,signal:{...signal,date:'2026-12-03'},firstPublishedAt:'2026-12-03T22:00:00Z'};
+ const saved=mergeTrackedSelections([first],[later,next]);
+ assert.equal(saved.length,2);
+ assert.equal(saved[0].signal.entry,100);
+ const bars=[['2026-12-01',129,90,100],['2026-12-02',118,103,114],['2026-12-03',121,92,97]];
+ const stock={status:'ok',signal:{asOf:'2026-12-03',entryType:'pullback',status:'active'},asOf:'2026-12-03',price:97};
+ const observed=observeTrackedSignal(saved[0],stock,bars,[{kind:'exit',entryAt:'2026-12-01',type:'breakout',asOf:'2026-12-03'}],bars.map(([day])=>day));
+ assert.equal(observed.status,'closed');
+ assert.equal(observed.tp1.date,'2026-12-02');
+ assert.equal(observed.tp2.date,'2026-12-03');
+ assert.equal(observed.stop.date,'2026-12-03');
+ assert.ok(Math.abs(observed.returnPct-(-3))<1e-8);
+ assert.ok(Math.abs(observed.peakPct-21)<1e-8);
+ const ended={...saved[0],observation:observed};
+ assert.equal(filterTrackedSignals([ended],{preset:'strict',market:'US',group:'breakouts',age:'3',state:'closed'}).length,1);
+ assert.equal(filterTrackedSignals([ended],{preset:'strict',state:'active'}).length,0);
+ assert.equal(filterTrackedSignals([ended],{preset:'strict',group:'retests'}).length,0);
+ assert.equal(filterTrackedSignals([ended],{preset:'leaders'}).length,0);
+ assert.equal(filterTrackedSignals([ended],{preset:'strict',age:'0'}).length,0);
+ const unavailable=observeTrackedSignal(first,stock,undefined,[],[]);
+ assert.equal(unavailable.peakPct,null);
+ assert.deepEqual(unavailable.stop,{date:null,known:false});
+});
 
 const now=Date.parse('2026-12-04T08:00:00Z'),at=new Date(now).toISOString();
 const stock=(symbol='TEST',entryType='breakout',extra={})=>({market:'US',symbol,name:symbol,currency:'USD',status:'ok',state:'active',asOf:'2026-12-03',collectedAt:at,price:100,volumeRatio:1.6,rsi:60,rankInputs:{shortAligned:true,mediumAligned:true},liquidity:{average:6e7,median:3e7,activeDays:20},marketCap:{value:3e9,currency:'USD'},listingRisk:{tradable:true},signal:{entryType,asOf:'2026-12-03',status:'active',age:0,entry:100,initialStop:95,tp1:106,tp2:108},screenFeatures:{signalVolume:{type:entryType,ratio:1.5,regularRatio:1.5,contraction:true,sellContraction:true,recoveryIncrease:true}},locationInputs:{atr:3},...extra});
