@@ -1,0 +1,33 @@
+import {mkdir,writeFile} from 'node:fs/promises';
+import {upcomingCalendarLinks,parseCompanyCalendar} from '../company-events-core.mjs';
+
+const sources=[
+  {symbol:'LLY',company:'Eli Lilly and Company',url:'https://investor.lilly.com/webcasts-and-presentations'},
+  {symbol:'AMD',company:'Advanced Micro Devices, Inc.',url:'https://ir.amd.com/news-events/ir-calendar'},
+  {symbol:'AVGO',company:'Broadcom Inc.',url:'https://investors.broadcom.com/company-information/events-presentations'},
+  {symbol:'CRWD',company:'CrowdStrike Holdings, Inc.',url:'https://ir.crowdstrike.com/events-and-presentations'},
+].map(source=>({...source,market:'US'}));
+const now=new Date(),collectedAt=now.toISOString();
+const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(now);
+const get=async url=>{
+  const response=await fetch(url,{signal:AbortSignal.timeout(12000)});
+  if(!response.ok||new URL(response.url).origin!==new URL(url).origin)throw Error('IR source HTTP '+response.status);
+  return response.text();
+};
+const previous=await fetch('https://qkqhticyc-lab.github.io/dnjfdkwhdns/data/company-events.json',{signal:AbortSignal.timeout(8000)})
+  .then(r=>r.ok?r.json():null).catch(()=>null);
+const results=await Promise.all(sources.map(async source=>{
+  try{
+    const links=upcomingCalendarLinks(await get(source.url),source.url);
+    const results=await Promise.allSettled(links.map(async link=>parseCompanyCalendar(await get(link.ics),source,link)));
+    if(results.some(r=>r.status==='rejected'))throw Error('One or more IR calendar entries unavailable');
+    return results.flatMap(r=>r.value).map(event=>({...event,checkedAt:collectedAt}));
+  }catch(error){
+    console.warn(source.symbol+' '+error.message);
+    return (previous?.items||[]).filter(row=>row.market===source.market&&row.symbol===source.symbol&&now-Date.parse(row.checkedAt)<=48*3600000);
+  }
+}));
+const items=results.flat().filter(p=>p.date>=today&&p.date<=new Date(+now+16*86400000).toISOString().slice(0,10));
+await mkdir('.cache/company-events',{recursive:true});
+await writeFile('.cache/company-events/publish.json',JSON.stringify({schemaVersion:1,collectedAt,items}));
+console.log(JSON.stringify(items.map(({symbol,date,title})=>({symbol,date,title}))));

@@ -1,6 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {comparableEntryHistory, buildEntryReview, currentEntryBurden} from '../entry-review-core.mjs';
+import {chartSchedule} from '../chart-schedule.mjs';
+import {parseCompanyCalendar,upcomingCalendarLinks} from '../company-events-core.mjs';
+
+test('chart schedules match the current ticker, omit macro events and prefer official earnings',()=>{
+  const now=new Date('2026-12-04T02:00:00Z'),checkedAt=now.toISOString(),item={market:'US',symbol:'LLY'};
+  const event={...item,title:'Company investor day',kind:'company',date:'2026-12-07',checkedAt};
+  const feed={items:[event,{...event,kind:'economic',title:'CPI'},{...event,symbol:'AMD'},
+    {...event,date:'2026-12-18'},{...event,checkedAt:'2026-11-30T02:00:00Z'}]};
+  const earnings={items:[{...item,period:'2026-09',announcedOn:'2026-10-29',
+    upcoming:{period:'2026-12',announcedOn:'2026-12-08',fetchedAt:checkedAt,dateBasis:'provider-estimate'}}]};
+  assert.deepEqual(chartSchedule(item,earnings,feed,now).map(p=>p.title),['Company investor day','실적 발표 (예상)']);
+  const official={...event,title:'Earnings Conference Call',kind:'earnings',date:'2026-12-08'};
+  assert.deepEqual(chartSchedule(item,earnings,{items:[official]},now).map(p=>p.title),['실적 설명회 · Earnings Conference Call']);
+  assert.equal(chartSchedule({...item,market:'JP'},earnings,feed,now).length,0);
+});
+
+test('upcoming company page and official UTC calendar preserve conference date, hours and source',()=>{
+  const source={market:'US',symbol:'LLY',company:'Lilly',url:'https://ir.example.com/events'};
+  const html='<h2>Upcoming Events</h2><a href="/node/1/ics">Calendar</a><a href="https://unrelated.example.com/node/1/ics">Other</a><h2>Archived Events</h2><a href="/node/2/ics">Past</a>';
+  const [link,...rest]=upcomingCalendarLinks(html,source.url);
+  assert.equal(rest.length,0);assert.equal(link.ics,'https://ir.example.com/node/1/ics');
+  const ics='BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Lilly - Innovation Day\nDTSTART:20261207T140000Z\nDTEND:20261207T180000Z\nEND:VEVENT\nEND:VCALENDAR';
+  const [event]=parseCompanyCalendar(ics,source,link);
+  assert.equal(event.title,'Innovation Day');assert.equal(event.date,'2026-12-07');assert.equal(event.time,'09:00–13:00 ET');
+  assert.equal(event.symbol,'LLY');assert.equal(event.url,source.url);
+  assert.equal(parseCompanyCalendar(ics.replace('BEGIN:VEVENT','BEGIN:VEVENT\nSTATUS:CANCELLED'),source,link).length,0);
+});
 
 function samples(count = 20) {
   const frames = [];

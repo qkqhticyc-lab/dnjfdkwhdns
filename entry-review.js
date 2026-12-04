@@ -25,9 +25,9 @@ export function entryReviewCard(frames, {currency, timeframe = '1d', stale = fal
     + (review.provisional ? ' · 진행 봉 잠정' : ' · 마감봉') + ' · 실제 체결가 아님', 'guide-note'));
   if(schedule.length){
     const section=element('section',null,'chart-upcoming'),list=element('ul');
-    section.append(element('h4','앞으로 2주 일정'),list);
+    section.append(element('h4','종목 일정 · 앞으로 2주'),list);
     for(const event of schedule){
-      const row=element('li'),title=element('strong',(event.group==='market'?'미국 시장 · ':'')+event.title);
+      const row=element('li'),title=element('strong',event.title);
       const date=element('time',event.date+(event.time?' · '+event.time:''));
       date.dateTime=event.date;
       if(/^https:\/\//.test(event.url||'')){

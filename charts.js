@@ -21,7 +21,7 @@ export async function initCharts(config,{embedded=false}={}){
   schedulePending=true;
   scheduleFetchedAt=Date.now();
   try{
-   const results=await Promise.allSettled(['earnings','us-market-calendar'].map(async id=>{
+   const results=await Promise.allSettled(['earnings','company-events'].map(async id=>{
     const r=await fetch('./data/'+id+'.json',{cache:'no-store',signal:AbortSignal.timeout(15000)});
     if(!r.ok)throw Error();
     return r.json();
