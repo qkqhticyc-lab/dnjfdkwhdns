@@ -3,6 +3,7 @@ import{entryLocation,matchesLocation}from'./screener-location.mjs';import{rankSc
 import {filterTrackedSignals} from './screen-tracking-core.mjs';
 import {trackingHeaders,trackingRow} from './screen-tracking-ui.js';
 import {FOUR_HOUR_MARKETS,validFourHourSnapshot,fourHourBasis,joinFourHourRows,formatScreenerTime} from './screener-fourhour.mjs';
+import {localDate} from './quotes-core.mjs';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;},candidateLocation={code:'unknown',label:'확인 전 후보',reason:'반등 확인 전 관찰 후보입니다. 확정 진입 신호가 아닙니다.'};
 export async function initScreener(config={}){
  let data,sectorData,earningsData,freshness,shown=50,excluded=[],checking=false;const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);
@@ -150,7 +151,7 @@ export async function initScreener(config={}){
    $('screen-coverage').textContent='4시간봉 수집 대상 · 일봉 거래대금 등 선별 방식의 기본 유동성 조건을 만족한 종목';
    $('screen-updated').textContent=hasFourHour?'최근 4시간봉 검사 완료 · '+activeBasis.filter(p=>p.collectedAt).map(p=>p.label+' '+formatScreenerTime(p.collectedAt,'4h')).join(' / ')+' KST':'';
    dates.textContent='시장별 최근 마감 4시간봉 · '+activeBasis.map(p=>p.label+' '+(p.latest?formatScreenerTime(p.latest,'4h')+' ('+p.current.toLocaleString()+'/'+p.requested.toLocaleString()+'종목)':'자료 미제공')).join(' / ')+' · 한국 시간';
-   const lag=activeBasis.filter(p=>p.latest&&formatScreenerTime(p.latest,'4h').slice(0,10)<observed.find(o=>o.market===p.market)?.latest);
+   const lag=activeBasis.filter(p=>p.latest&&localDate(Date.parse(p.latest)/1000,FOUR_HOUR_MARKETS[p.market].timezone)<observed.find(o=>o.market===p.market)?.latest);
    refresh.textContent=lag.length?lag.map(p=>p.label).join('·')+'의 4시간봉 수집이 최근 일봉 날짜보다 늦습니다.':'';
    refresh.hidden=!refresh.textContent;
    const missing=activeBasis.reduce((n,p)=>n+(p.requested??0)-p.current,0);
