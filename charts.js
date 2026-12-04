@@ -31,6 +31,7 @@ export async function initCharts(config,{embedded=false}={}){
   }finally{schedulePending=false;}
  }
  const params=new URLSearchParams(location.search),m=params.get('market'),s=params.get('symbol');if(['KR','US','JP','HK'].includes(m)&&/^[A-Z0-9.-]{1,20}$/.test(s||''))item={market:m,symbol:s,currency:({KR:['KRW'],US:['USD'],JP:['JPY'],HK:['HKD','CNY','USD']})[m].includes(params.get('currency'))?params.get('currency'):({KR:'KRW',US:'USD',JP:'JPY',HK:'HKD'})[m],name:(params.get('name')||s).slice(0,120),exchange:(params.get('exchange')||'').slice(0,60)};
+ if(params.get('frame')==='4h'){frame='fourHour';range=shownRange=frameRanges[frame];}
  const workspace=initChartWorkspace({select:selectItem,embedded,config});workspace.setCurrent(item);market.value=item.market;news.select(item);const premarketHost=document.createElement('section');premarketHost.id='chart-premarket';premarketHost.className='chart-premarket';premarketHost.hidden=true;document.querySelector('.stock-chart-heading').after(premarketHost);
  const notify=type=>{if(embedded&&parent!==window)parent.postMessage({type,version:1,item:{market:item.market,symbol:item.symbol,name:item.name,currency:item.currency,exchange:item.exchange}},location.origin);};
  function closeSearch(){list.hidden=true;query.setAttribute('aria-expanded','false');query.removeAttribute('aria-activedescendant');active=-1;}

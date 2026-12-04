@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ['Scan listed stocks']
+    workflows: ['Scan listed stocks', 'Scan four-hour stocks']
     types: [completed]
   schedule:
     - cron: '17,47 * * * *'
@@ -55,9 +55,13 @@ jobs:
       - name: Download latest completed full scan
         env:
           GH_TOKEN: ${{ github.token }}
-          TRIGGER_SCAN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER_SCAN_ID: ${{ github.event.workflow_run.name == 'Scan listed stocks' && github.event.workflow_run.id || '' }}
         run: node scripts/download-scan-artifact.mjs
       - run: node scripts/load-screener.mjs
+      - name: Load latest four-hour scans
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/load-fourhour-screener.mjs
       - name: Request catch-up scan for delayed closed markets
         env:
           GH_TOKEN: ${{ github.token }}

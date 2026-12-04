@@ -1,0 +1,96 @@
+name: Scan four-hour stocks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/screener-fourhour.yml'
+      - 'screener-fourhour.mjs'
+      - 'scripts/collect-fourhour-screener.mjs'
+      - 'reversal-core.mjs'
+      - 'screen-feature-inputs.mjs'
+      - 'strategy-core.mjs'
+  schedule:
+    - cron: '12 13 * * 1-5'
+      timezone: Asia/Seoul
+    - cron: '42 15 * * 1-5'
+      timezone: Asia/Seoul
+    - cron: '42 13 * * 1-5'
+      timezone: America/New_York
+    - cron: '12 16 * * 1-5'
+      timezone: America/New_York
+permissions:
+  contents: read
+concurrency:
+  group: listed-four-hour-screener
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    outputs:
+      matrix: ${{ steps.prepare.outputs.matrix }}
+      markets: ${{ steps.prepare.outputs.markets }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/collect-fourhour-screener.mjs prepare
+        id: prepare
+        env:
+          FOUR_HOUR_CRON: ${{ github.event.schedule }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fourhour-universe
+          path: .cache/screener-fourhour/universe-*.json
+          include-hidden-files: true
+          retention-days: 2
+  scan:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: fourhour-universe
+          path: .cache/screener-fourhour
+      - run: node scripts/collect-fourhour-screener.mjs collect ${{ matrix.market }} ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fourhour-part-${{ matrix.market }}-${{ matrix.shard }}
+          path: .cache/screener-fourhour/${{ matrix.market }}-${{ matrix.shard }}.json
+          include-hidden-files: true
+          retention-days: 2
+  merge:
+    needs: [prepare, scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        market: ${{ fromJSON(needs.prepare.outputs.markets) }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fourhour-part-${{ matrix.market }}-*
+          path: .cache/screener-fourhour
+          merge-multiple: true
+      - run: node scripts/collect-fourhour-screener.mjs merge ${{ matrix.market }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screener-4h-${{ matrix.market }}
+          path: .cache/screener-fourhour/screener-4h-${{ matrix.market }}.json
+          include-hidden-files: true
+          retention-days: 7

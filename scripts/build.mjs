@@ -45,6 +45,15 @@ if(!validSectorBenchmarks(sectorBenchmarks))throw Error('Invalid sector benchmar
 await writeFile('dist/data/sector-benchmarks.json',JSON.stringify(sectorBenchmarks));
 const {validateETFData}=await import('../etf-core.mjs');const etfs=JSON.parse(await readFile('data/etfs.json','utf8'));if(!validateETFData(etfs))throw Error('Invalid ETF data');await copyFile('data/etfs.json','dist/data/etfs.json');
 for(const file of ['screener.json','indicator-history.json'])await copyFile('data/'+file,'dist/data/'+file);
+const {FOUR_HOUR_MARKETS,validFourHourSnapshot}=await import('../screener-fourhour.mjs');
+for(const market of Object.keys(FOUR_HOUR_MARKETS)){
+ const file='screener-4h-'+market+'.json';
+ let snapshot=null;
+ try{snapshot=JSON.parse(await readFile('.cache/screener-fourhour/'+file,'utf8'));}
+ catch(error){if(error.code!=='ENOENT')throw error;}
+ if(snapshot&&!validFourHourSnapshot(snapshot,market))throw Error('Invalid four-hour scan '+market);
+ await writeFile('dist/data/'+file,JSON.stringify(snapshot));
+}
 try{await copyFile('.cache/screening-history/screen-tracking.json','dist/data/screen-tracking.json');}
 catch(error){if(error.code!=='ENOENT')throw error;}
 await copyFile('data/filter-releases.json','dist/data/filter-releases.json');
