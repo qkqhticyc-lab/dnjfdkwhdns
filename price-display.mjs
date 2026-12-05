@@ -2,7 +2,7 @@
 export function krTick(v){return v<2000?1:v<5000?5:v<20000?10:v<50000?50:v<200000?100:v<500000?500:1000;}
 export function displayPrice(v,currency){if(!Number.isFinite(v))return null;return currency==='KRW'?Math.round(v/krTick(v))*krTick(v):v;}
 const priceDigits=(v,currency)=>currency==='KRW'||currency==='JPY'?0:currency==='USD'&&Math.abs(v)<1?4:2;
-export function formatPrice(v,currency,{whole=false}={}){if(!Number.isFinite(v))return '—';const p=displayPrice(v,currency);if(whole&&p>0&&p<1)return '1 미만';return p.toLocaleString('ko-KR',{minimumFractionDigits:currency==='USD'&&!whole?2:0,maximumFractionDigits:whole?0:priceDigits(p,currency)});}
+export function formatPrice(v,currency,{whole=false,digits}={}){if(!Number.isFinite(v))return '—';const p=displayPrice(v,currency);if(whole&&p>0&&p<1)return '1 미만';const max=whole?0:digits??priceDigits(p,currency);return p.toLocaleString('ko-KR',{minimumFractionDigits:currency==='USD'&&!whole?Math.min(2,max):0,maximumFractionDigits:max});}
 export const formatTarget=(v,currency)=>formatPrice(v,currency,{whole:currency!=='USD'});
 // Match the visible price precision; this is relative to the signal entry, never to a user's fill.
 export function priceDistancePct(value,entry,currency){if(!Number.isFinite(value)||!Number.isFinite(entry)||entry<=0)return null;const visible=v=>Number(displayPrice(v,currency).toLocaleString('en-US',{useGrouping:false,maximumFractionDigits:priceDigits(v,currency)})),basis=visible(entry),pct=basis>0?(visible(value)/basis-1)*100:null;return Number.isFinite(pct)?Number(pct.toFixed(10)):null;}

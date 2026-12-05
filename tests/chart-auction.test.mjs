@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {analyzeAuction,auctionAt,auctionMetrics} from '../chart-auction-core.mjs';
-import {aggregateIntradaySeries,parseIntradaySource,parseKrxFiveMinute,decodeSeries,NQ_CHART} from '../intraday-feed.mjs';
+import {aggregateIntradaySeries,chartSeriesSymbols,parseIntradaySource,parseKrxFiveMinute,decodeSeries,NQ_CHART} from '../intraday-feed.mjs';
+import {chartInstrument} from '../chart-instruments.mjs';
 
 const fixture=()=>[
   ...Array.from({length:42},(_,i)=>[98.4,99.2,100.1,99.4,98.8,97.9,98][i%7]),
@@ -51,6 +52,33 @@ test('native candles aggregate to actual OHLCV, stop at session boundaries and o
 
 test('futures venue, instrument and native bar interval are verified',()=>{
   assert.throws(()=>parseIntradaySource({chart:{result:[{meta:{symbol:'^IXIC',instrumentType:'INDEX'}}]}},NQ_CHART,'NQ=F',5),/Incorrect series/);
+  assert.throws(()=>chartSeriesSymbols({market:'FUT',symbol:'^VIX',currency:'USD'}),/Unsupported/);
+  const request=chartInstrument('FUT','HG=F'),at=Date.parse('2026-12-04T21:55Z')/1000;
+  const result=framePayload(request,'ALTSYMBOL','America/New_York',at);
+  const bar=decodeSeries(aggregateIntradaySeries(parseIntradaySource(result,request,request.symbol,5,new Date('2026-12-04T22:15Z')),5)).at(-1);
+  assert.equal(bar.provisional,false);
+  result.chart.result[0].meta.exchangeName='CME';
+  assert.throws(()=>parseIntradaySource(result,request,request.symbol,5),/Incorrect series/);
+});
+
+function framePayload(request,type,timezone,at){
+  return {chart:{result:[{meta:{symbol:request.symbol,exchangeName:request.venue,currency:'USD',instrumentType:type,
+    exchangeTimezoneName:timezone,dataGranularity:'5m',regularMarketTime:at+299},
+  timestamp:[at],indicators:{quote:[{open:[100],close:[104],high:[105],low:[99],volume:[7]}]}}]}};
+}
+
+test('crypto includes weekends and buckets by UTC, while the VIX index omits trade volume',()=>{
+  const crypto=chartInstrument('CRYPTO','BTC-USD'),at=Date.parse('2026-12-06T00:00Z')/1000;
+  const result=framePayload(crypto,'CRYPTOCURRENCY','UTC',at);
+  const asset=decodeSeries(aggregateIntradaySeries(parseIntradaySource(result,crypto,crypto.symbol,5,new Date('2026-12-06T00:06Z')),5))[0];
+  assert.equal(asset.sessionDate,'2026-12-06');
+  assert.equal(asset.volume,7);
+  const index=chartInstrument('INDEX','^VIX'),vixAt=Date.parse('2026-12-04T08:15Z')/1000;
+  const vix=framePayload(index,'INDEX','America/Chicago',vixAt);
+  vix.chart.result[0].meta.tradingPeriods=[[{start:vixAt-900,end:vixAt+46800}]];
+  const bar=decodeSeries(aggregateIntradaySeries(parseIntradaySource(vix,index,index.symbol,5,new Date('2026-12-04T08:21Z')),5))[0];
+  assert.equal(bar.volume,null);
+  assert.equal(bar.start,'2026-12-04T08:15:00.000Z');
 });
 
 test('KRX 15:30 closing auction aggregates with actual regular-session trades and excludes the after-hours print',()=>{

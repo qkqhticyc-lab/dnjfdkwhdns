@@ -1,5 +1,6 @@
 import {SHORT_FRAMES,decodeSeries} from './intraday-feed.mjs';
 import {analyzeStrategy} from './strategy-core.mjs';
+import {chartInstrument,isChartInstrumentMarket} from './chart-instruments.mjs';
 
 export const chartFrameLabels={daily:'일봉',fourHour:'4시간봉',
   ...Object.fromEntries(Object.entries(SHORT_FRAMES).map(([key,{label}])=>[key,label]))};
@@ -28,8 +29,10 @@ export function chartIntradayClient(url,headers){
     const entry={expires:Infinity,request:fetch(u,{headers,signal:AbortSignal.timeout(18000)}).then(async response=>{
       if(!response.ok)throw Error('Intraday HTTP '+response.status);
       const bundle=await response.json();
+      const instrument=chartInstrument(stock.market,stock.symbol);
       if(bundle.schemaVersion!==1||bundle.market!==stock.market||bundle.symbol!==stock.symbol||bundle.currency!==stock.currency||!bundle.frames||
-         (stock.market==='FUT'&&(bundle.providerSymbol!=='NQ=F'||bundle.exchange!=='CME')))throw Error('Unverified intraday data');
+         (isChartInstrumentMarket(stock.market)&&(!instrument||bundle.providerSymbol!==instrument.symbol||
+           bundle.exchange!==instrument.exchange)))throw Error('Unverified intraday data');
       entry.expires=Date.now()+22000;
       return bundle;
     }).catch(error=>{if(cached.get(key)===entry)cached.delete(key);throw error;})};
@@ -42,9 +45,11 @@ export function chartIntradayClient(url,headers){
     if(memo[key])return memo[key];
     const {frames,extendedSession,...stock}=bundle,series=frames[key],bars=rows(bundle,key);
     const {minutes}=SHORT_FRAMES[key]||{};
-    const sessionNote=bundle.market==='FUT'?
-      'CME Globex 연속 선물 · 시카고 현지 시간 · 선물 교체에 따른 가격 차이 가능':
-      '정규장 봉 · 장외 시세 별도 표시 · 거래소 현지 시간';
+    const sessionNote=({
+      FUT:'근월물 연속 선물 · 시카고 현지 시간 · 선물 교체에 따른 가격 차이 가능',
+      INDEX:'Cboe VIX 현물 지수 · 시카고 현지 시간 · 거래량 미제공',
+      CRYPTO:'USD 현물 종합 시세 · 주말 포함 24시간 · UTC 기준'
+    })[bundle.market]||'정규장 봉 · 장외 시세 별도 표시 · 거래소 현지 시간';
     const koreanCoverage=stock.market==='KR'&&minutes?
       (series?.krxSessionDate?'최근 '+series.krxSessionDate+' KRX 정규장 · 이전 Yahoo 분봉은 마감 구간 미제공':'KRX 마감 구간 미수신 · Yahoo 분봉 기준'):'';
     const frameInfo={timeframe:key==='daily'?'1d':key==='fourHour'?'4h':minutes+'m',sourceThrough:series?.sourceThrough,
