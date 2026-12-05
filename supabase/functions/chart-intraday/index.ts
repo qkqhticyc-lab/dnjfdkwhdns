@@ -10,6 +10,16 @@ type Snapshot=Bundle&{status:string;extendedSession:unknown};
 const cache=new Map<string,{data:Snapshot;expires:number}>();
 const pending=new Map<string,Promise<Snapshot>>();
 
+function shareKrxRequest():typeof fetch{
+  const requests=new Map<string,Promise<Response>>();
+  return (input,init)=>{
+    if(typeof input!=='string'||!input.startsWith('https://m.stock.naver.com/front-api/chart/domesticPriceByTime/marketInfo?'))
+      return fetch(input,init);
+    if(!requests.has(input))requests.set(input,fetch(input,init));
+    return requests.get(input)!.then(response=>response.clone());
+  };
+}
+
 Deno.serve(async req=>{
   if(req.method==='OPTIONS')return new Response(null,{headers:cors});
   if(req.method!=='GET')return json({status:'method_not_allowed'},405);
@@ -25,10 +35,10 @@ Deno.serve(async req=>{
   if(!request){
     if(pending.size>=12)return last?json({...last.data,status:'stale'}):json({status:'busy'},503);
     request=(async()=>{
-      const now=new Date();
+      const now=new Date(),fetchSource=shareKrxRequest();
       const [series,session]=await Promise.all([
-        collectChartSeries(stock,fetch,now),
-        collectExtendedSession(stock,fetch,now).catch(()=>null)
+        collectChartSeries(stock,fetchSource,now),
+        collectExtendedSession(stock,fetchSource,now).catch(()=>null)
       ]);
       for(const [frame,history] of Object.entries(last?.data.frames||{}) as [string,Bundle['frames'][string]][]){
         const current=series.frames[frame];

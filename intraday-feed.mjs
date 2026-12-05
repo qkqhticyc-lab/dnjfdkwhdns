@@ -8,6 +8,7 @@ export const NQ_CHART={market:'FUT',symbol:'NQ=F',name:'나스닥 100 E-mini 선
 const zones={KR:'Asia/Seoul',US:'America/New_York',JP:'Asia/Tokyo',HK:'Asia/Hong_Kong',FUT:'America/Chicago'};
 const currencies={KR:['KRW'],US:['USD'],JP:['JPY'],HK:['HKD','CNY','USD'],FUT:['USD']};
 const delayedOpen=new Set(['2025-01-02','2025-11-13','2026-01-02','2026-11-19']);
+const delayedKrxClose=new Set(['2025-11-13','2026-11-19']);
 const formatters=new Map();
 const dateFormatters=new Map();
 function localDate(at,zone){
@@ -108,15 +109,49 @@ export function aggregateIntradaySeries(source,minutes){
       if(start<earliest)continue;
       const end=Math.min(start+size,session.end),provisional=end>cutoff;
       const parts=[];
-      for(let i=start;i<end&&i<=cutoff;i+=step)parts.push(bars.get(i));
-      if(!parts.length||parts.some(p=>!p)){gap=true;missing++;continue;}
+      for(let i=start;i<end&&i<=cutoff;i+=step){
+        if(i>=session.pauseAt&&i<session.end-step)continue;
+        if(i===session.end-step&&session.pauseAt!=null&&cutoff<session.end)continue;
+        parts.push(bars.get(i));
+      }
+      if(!parts.length)continue;
+      if(parts.some(p=>!p)){gap=true;missing++;continue;}
       const volume=parts.every(p=>p.volume!=null)?parts.reduce((sum,p)=>sum+p.volume,0):null;
       history.push([start,end,parts[0].open,Math.max(...parts.map(p=>p.high)),Math.min(...parts.map(p=>p.low)),
-        parts.at(-1).close,volume,(provisional?1:0)|(gap?2:0),session.part*100+Math.floor((start-session.start)/size),session.date]);
+        parts.at(-1).close,volume,(provisional?1:0)|(gap?2:0)|(parts.at(-1).auction?4:0),session.part*100+Math.floor((start-session.start)/size),session.date]);
       gap=false;
     }
   }
   return {rows:history,missing,sourceThrough:history.length?iso(Math.min(history.at(-1)[1],cutoff)):null};
+}
+
+export function parseKrxFiveMinute(raw,reference,now){
+  const chart=raw?.result,session=reference?.sessions.at(-1),pattern=/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/;
+  if(raw?.isSuccess!==true||chart?.stockExchangeType!=='KRX'||!session||!Array.isArray(chart.priceInfos))return null;
+  const start=pattern.exec(chart.openTime||'');
+  if(!start||start.slice(1,4).join('-')!==session.date)return null;
+  const zone=zones.KR,opening=Math.max(+start[4]*60+ +start[5],clock(session.start,zone)),regularEnd=delayedKrxClose.has(session.date)?990:930;
+  const startAt=wall(session.date,opening,zone),end=wall(session.date,regularEnd,zone);
+  const pauseAt=end-600,bars=new Map();
+  let matched=0,through=0;
+  for(const p of chart.priceInfos){
+    const t=pattern.exec(p.localDateTime||''),price=p.currentPrice;
+    if(!t||t.slice(1,4).join('-')!==session.date||+t[6]!==0)continue;
+    const minute=+t[4]*60+ +t[5],at=startAt+(minute-opening)*60;
+    const auction=at===end;
+    if(at<startAt||at>=pauseAt&&!auction||(at-startAt)%300!==0||at>epoch(now)||
+       ![p.openPrice,p.highPrice,p.lowPrice,price].every(positive)||
+       p.highPrice<Math.max(p.openPrice,price)||p.lowPrice>Math.min(p.openPrice,price))continue;
+    const source=reference.bars.get(at);
+    if(source?.open===p.openPrice&&source?.close===price)matched++;
+    bars.set(auction?end-300:at,{open:p.openPrice,high:p.highPrice,low:p.lowPrice,close:price,
+      volume:Number.isFinite(p.accumulatedTradingVolume)&&p.accumulatedTradingVolume>=0?p.accumulatedTradingVolume:null,auction});
+    through=Math.max(through,at+(auction?0:300));
+  }
+  const reported=Date.parse(String(chart.localDateTimeNow||'').replace(pattern,'$1-$2-$3T$4:$5:$6+09:00'))/1000;
+  const cutoff=Math.min(epoch(now),through,Number.isFinite(reported)?reported:Infinity);
+  if(matched<2||cutoff<=startAt||!bars.size)return null;
+  return {bars,cutoff,step:300,sessions:[{start:startAt,end,pauseAt,date:session.date,part:0}]};
 }
 
 function dailySeries(payload,request,symbol,now){
@@ -128,8 +163,9 @@ function dailySeries(payload,request,symbol,now){
     const zone=zones[request.market],day=localDate(at,zone),date=request.market==='FUT'&&clock(at,zone)>=1020?nextDate(day,1):day;
     if(used.has(date))continue;used.add(date);
     const session=meta.currentTradingPeriod?.regular;
-    const end=session?.end&&localDate(session.end-1,zone)===date&&session.end-at<86400&&request.market!=='FUT'?
-      session.end:wall(date,['KR','JP'].includes(request.market)?930:960,zone);
+    const defaultEnd=request.market==='KR'&&delayedKrxClose.has(date)?990:['KR','JP'].includes(request.market)?930:960;
+    const end=session?.end&&localDate(session.end-1,zone)===date&&session.end-at<86400&&!['FUT','KR'].includes(request.market)?
+      session.end:wall(date,defaultEnd,zone);
     rows.push([at,end,open,high,low,close,Number.isFinite(volume)&&volume>=0?volume:null,end>cutoff?1:0,0,date]);
   }
   return {rows,missing:0,sourceThrough:rows.length?iso(Math.min(rows.at(-1)[1],cutoff)):null};
@@ -138,9 +174,18 @@ function dailySeries(payload,request,symbol,now){
 export function decodeSeries(series,{daily=false}={}){
   return (series?.rows||[]).map(([start,end,open,high,low,close,volume,flags,bucket,sessionDate])=>({
     asOf:daily?sessionDate:iso(end),start:iso(start),end:iso(end),open,high,low,close,volume,sessionDate,
-    provisional:(flags&1)!==0,...(flags&2?{gapBefore:true}:{}),
+    provisional:(flags&1)!==0,...(flags&2?{gapBefore:true}:{}),...(flags&4?{closingAuction:true}:{}),
     ...(!daily?{bucket,durationMinutes:(end-start)/60}:{})
   }));
+}
+
+function frameWithKrx(source,minutes,krx){
+  const series=aggregateIntradaySeries(source,minutes);
+  if(!krx)return series;
+  const primary=aggregateIntradaySeries(krx,minutes),tradeDate=krx.sessions[0].date;
+  if(!primary.rows.length||Date.parse(primary.sourceThrough)<Date.parse(series.sourceThrough))return series;
+  return {...primary,rows:[...series.rows.filter(row=>row[9]<tradeDate),...primary.rows],
+    missing:series.missing+primary.missing,krxSessionDate:tradeDate};
 }
 
 export async function collectChartSeries(request,fetcher=fetch,now=new Date()){
@@ -157,15 +202,19 @@ export async function collectChartSeries(request,fetcher=fetch,now=new Date()){
     const end=epoch(now),settled=await Promise.allSettled([
       get('5m',{range:'1mo'}).then(p=>parseIntradaySource(p,request,symbol,5,now)),
       get('15m',{period1:String(end-58*86400),period2:String(end)}).then(p=>parseIntradaySource(p,request,symbol,15,now)),
-      get('1d',{range:future?'2y':'6mo'}).then(p=>dailySeries(p,request,symbol,now))
+      get('1d',{range:future?'2y':'6mo'}).then(p=>dailySeries(p,request,symbol,now)),
+      ...(request.market==='KR'?[fetcher('https://m.stock.naver.com/front-api/chart/domesticPriceByTime/marketInfo?'+
+        new URLSearchParams({chartInfoType:'item',reutersCode:request.symbol,timeFrame:'minute5',exchangeType:'KRX'}),
+        {signal:AbortSignal.timeout(6500),headers:{Accept:'application/json'}}).then(r=>r.ok?r.json():null)]:[])
     ]);
     const five=settled[0].value,fifteen=settled[1].value;
     if(!five&&!fifteen)continue;
+    const krx=five&&settled[3]?.value?parseKrxFiveMinute(settled[3].value,five,now):null;
     for(const [key,{minutes}] of Object.entries(SHORT_FRAMES)){
       const source=minutes===5?five:(fifteen||five);
-      if(source)frames[key]=aggregateIntradaySeries(source,minutes);
+      if(source)frames[key]=frameWithKrx(source,minutes,krx);
     }
-    frames.fourHour=aggregateIntradaySeries(fifteen||five,240);
+    frames.fourHour=frameWithKrx(fifteen||five,240,krx);
     if(settled[2].value)frames.daily=settled[2].value;
     if(!Object.values(frames).some(f=>f.rows.length))continue;
     const {meta,cutoff}=five||fifteen;

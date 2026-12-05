@@ -45,12 +45,16 @@ export function chartIntradayClient(url,headers){
     const sessionNote=bundle.market==='FUT'?
       'CME Globex 연속 선물 · 시카고 현지 시간 · 선물 교체에 따른 가격 차이 가능':
       '정규장 봉 · 장외 시세 별도 표시 · 거래소 현지 시간';
+    const koreanCoverage=stock.market==='KR'&&minutes?
+      (series?.krxSessionDate?'최근 '+series.krxSessionDate+' KRX 정규장 · 이전 Yahoo 분봉은 마감 구간 미제공':'KRX 마감 구간 미수신 · Yahoo 분봉 기준'):'';
     const frameInfo={timeframe:key==='daily'?'1d':key==='fourHour'?'4h':minutes+'m',sourceThrough:series?.sourceThrough,
       source:bundle.source,timezone:bundle.timezone,gaps:series?.missing||0,sessionNote,
       status:!bars.length?'unavailable':(series?.stale||bundle.status==='stale')?'stale':'ok',
-      reason:bars.length?(series.missing?series.missing+'개 원본 구간 누락 · 해당 봉 생략':''):'이 시간봉의 제공처 자료가 없습니다.'};
+      reason:bars.length?[series.missing?series.missing+'개 원본 구간 누락 · 해당 봉 생략':'',koreanCoverage].filter(Boolean).join(' · '):
+        '이 시간봉의 제공처 자료가 없습니다.'};
     const computed=analyzeStrategy(bars,{observedIndicators:key!=='daily'});
-    const guide={...computed,frames:computed.frames.map((point,index)=>({...point,sessionDate:bars[index].sessionDate}))};
+    const guide={...computed,frames:computed.frames.map((point,index)=>({...point,sessionDate:bars[index].sessionDate,
+      closingAuction:bars[index].closingAuction}))};
     let quote=stock.quote;
     const currentDay=bars.at(-1)?.sessionDate,prior=rows(bundle,'daily').findLast(bar=>bar.sessionDate<currentDay&&!bar.provisional);
     if(quote&&quote.changePercent==null&&prior&&(!series?.sourceThrough||Date.parse(quote.asOf)>=Date.parse(series.sourceThrough))) {

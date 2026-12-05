@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {analyzeAuction,auctionAt,auctionMetrics} from '../chart-auction-core.mjs';
-import {aggregateIntradaySeries,parseIntradaySource,decodeSeries,NQ_CHART} from '../intraday-feed.mjs';
+import {aggregateIntradaySeries,parseIntradaySource,parseKrxFiveMinute,decodeSeries,NQ_CHART} from '../intraday-feed.mjs';
 
 const fixture=()=>[
   ...Array.from({length:42},(_,i)=>[98.4,99.2,100.1,99.4,98.8,97.9,98][i%7]),
@@ -51,4 +51,18 @@ test('native candles aggregate to actual OHLCV, stop at session boundaries and o
 
 test('futures venue, instrument and native bar interval are verified',()=>{
   assert.throws(()=>parseIntradaySource({chart:{result:[{meta:{symbol:'^IXIC',instrumentType:'INDEX'}}]}},NQ_CHART,'NQ=F',5),/Incorrect series/);
+});
+
+test('KRX 15:30 closing auction aggregates with actual regular-session trades and excludes the after-hours print',()=>{
+  const date='2026-12-04',start=Date.parse(date+'T09:00:00+09:00')/1000;
+  const bar=(t,price,volume=50)=>({localDateTime:'20261204'+t,currentPrice:price,openPrice:price,highPrice:price,lowPrice:price,accumulatedTradingVolume:volume});
+  const first=[bar('090000',100),bar('090500',100)];
+  const reference={sessions:[{date,start}],bars:new Map([[start,{open:100,close:100}],[start+300,{open:100,close:100}]])};
+  const response={isSuccess:true,result:{openTime:'20261204090000',stockExchangeType:'KRX',localDateTimeNow:'20261204160000',priceInfos:[
+    ...first,bar('150000',105),bar('150500',106),bar('151000',102),bar('151500',104),bar('153000',101,500),bar('154000',110)
+  ]}};
+  const source=parseKrxFiveMinute(response,reference,new Date(date+'T16:00:00+09:00'));
+  const last=decodeSeries(aggregateIntradaySeries(source,30)).at(-1);
+  assert.equal(last.end,'2026-12-04T06:30:00.000Z');
+  assert.deepEqual([last.open,last.high,last.low,last.close,last.volume,last.closingAuction],[105,106,101,101,700,true]);
 });
