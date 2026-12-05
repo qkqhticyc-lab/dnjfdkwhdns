@@ -32,7 +32,8 @@ export async function initCharts(config,{embedded=false}={}){
       Array.isArray(result.splits))entry.metadata=result;
   }).catch(()=>{}).finally(()=>{
    entry.pending=false;entry.expires=Date.now()+(entry.metadata?6*3600000:120000);
-   if(data&&item===stock)draw();
+   if(data&&item===stock&&entry.metadata!==previous?.metadata)
+    $('stock-chart').querySelector('.chart-guide')?.refreshStructure?.(entry.metadata);
   });
  }
  async function refreshSchedule(){

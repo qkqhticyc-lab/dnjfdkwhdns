@@ -102,7 +102,7 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
   const normalized=new Map(model.rows.map(row=>[row.index,row.scale]));
   const display=(price,index)=>price/(normalized.get(index)||1);
   const layer=svg('g',{'data-chart-structure-layer':'','pointer-events':'none'});
-  pricePane.append(layer);
+  pricePane.prepend(layer);
   const xEnd=right,knownEnd=fx(last);
   const available=Math.max(0,(right-knownEnd)/(fx(last+1)-knownEnd));
   const showLine=(line,color,style)=>{

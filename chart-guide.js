@@ -38,7 +38,11 @@ export function guideView(data,options={}){
  const content=el('div',null,'guide-content');section.append(content);
  const viewKey=[data.market,data.symbol,prefs.frame].join(':'),stateKey=(options.range||prefs.count)+':'+(options.viewRevision||0);let view=viewStates.get(viewKey);
  if(!view||view.key!==stateKey){view={key:stateKey,count:0,follow:true,startAt:null,price:null};if(viewStates.size>30)viewStates.delete(viewStates.keys().next().value);viewStates.set(viewKey,view);}
- let drag=null,current=null,pointers=new Map(),wheelTimer;
+ let drag=null,current=null,pointers=new Map(),wheelTimer,updateStructure;
+ if(options.structure)section.refreshStructure=metadata=>{
+  options.structure.metadata=metadata;
+  updateStructure?.();
+ };
  const redraw=()=>{const focusPlot=document.activeElement?.tagName?.toLowerCase()==='svg',focusVolume=document.activeElement?.hasAttribute('data-volume-divider');draw();if(focusVolume)content.querySelector('[data-volume-divider]')?.focus({preventScroll:true});else if(focusPlot)content.querySelector('svg')?.focus({preventScroll:true});};
  section.ondblclick=e=>{if(!current)return;const r=content.querySelector('svg')?.getBoundingClientRect();if(r&&(e.clientX-r.left)/r.width*current.width>=current.width-82&&e.clientY>=r.top&&e.clientY<=r.bottom){view.price=null;redraw();}};
  const interactionDone=()=>{delete section.dataset.interacting;options.onInteractionEnd?.();};
@@ -56,6 +60,7 @@ export function guideView(data,options={}){
 
  function draw(){
   tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.guideFrame===prefs.frame)));content.replaceChildren();
+  updateStructure=null;
   const frame=data.frameInfo||data.reversals?.[prefs.frame],guide=data.guide||frame?.guide;
   if(!guide?.frames?.length){content.append(el('p',frame?.reason||'이 주기의 보조지표 자료가 없습니다. 분석 다시 불러오기로 확인해 주세요.','guide-notice'));return;}
   const eventLabel=(key,at)=>key==='pyramid'?'피라미딩 '+(guide.events.find(e=>e.key===key&&e.asOf===at)?.count||1)+'차':ENTRY_KEYS.includes(key)?entryTrigger(guide.frames,guide.frames.findIndex(p=>p.asOf===at),key).label:GUIDE_RULES.find(r=>r.key===key)?.label;
@@ -139,12 +144,23 @@ export function guideView(data,options={}){
   for(let i=0;i<5;i++){const value=max-(max-min)*i/4,tick=axisStep?Math.round(value/axisStep)*axisStep:value,yy=y(tick);plot.append(svg('line',{x1:left,x2:right,y1:yy,y2:yy,stroke:'#293b47'}),svg('text',{'data-price-tick':'',x:right+9,y:yy+4,fill:'#b2c4cf','font-size':11},num(tick,data.currency==='KRW'?0:2)));}
   const volMax=Math.max(1,...frames.map(p=>p.volume||0));plot.append(svg('text',{x:left,y:pane.separator+17,fill:'#b2c4cf','font-size':11},'거래량 · 경계선 ↕ 크기 조절'),svg('text',{x:right+9,y:pane.separator+17,fill:'#b2c4cf','font-size':10},num(volMax,0)));
   const defs=svg('defs'),clip=svg('clipPath',{id:'price-clip-'+viewKey.replace(/[^a-z0-9]/gi,'')});clip.append(svg('rect',{x:left,y:top,width:right-left,height:bottom-top}));defs.append(clip);plot.append(defs);const pricePane=svg('g',{'clip-path':'url(#'+clip.id+')','data-price-pane':''});plot.append(pricePane);
-  if(model){
-   const livePrice=view.follow?chartPriceSummary(data)?.price:null;
-   const reference=livePrice>0?livePrice:model.last?.close;
-   content.append(renderChartStructure(model,{x,y,plot,pricePane,window,left,right,top,bottom,format:price,
-    when:at=>when(at,frame),currency:data.currency,metadata:options.structure.metadata,reference,
-    referenceLabel:livePrice>0?'최신 표시 가격':'마감 가격',historical:!view.follow}));
+  if(options.structure){
+   let summary;
+   updateStructure=()=>{
+    const metadata=options.structure.metadata,structure=chartStructureAt(guide.frames,window.end-1,metadata);
+    const livePrice=view.follow?chartPriceSummary(data)?.price:null;
+    const reference=livePrice>0?livePrice:structure?.last?.close;
+    const focus=summary?.contains(document.activeElement)?document.activeElement.dataset.structureZone:null;
+    plot.querySelector('[data-chart-structure-layer]')?.remove();
+    plot.querySelector('[data-structure-zone-buttons]')?.remove();
+    const next=renderChartStructure(structure,{x,y,plot,pricePane,window,left,right,top,bottom,format:price,
+     when:at=>when(at,frame),currency:data.currency,metadata,reference,
+     referenceLabel:livePrice>0?'최신 표시 가격':'마감 가격',historical:!view.follow});
+    if(summary)summary.replaceWith(next);else content.append(next);
+    summary=next;
+    if(focus)summary.querySelector('[data-structure-zone="'+focus+'"]')?.focus({preventScroll:true});
+   };
+   updateStructure();
   }
   if(prefs.patterns){
    const shapes=new Map(),add=(type,p)=>{if(p&&p.state!=='failed')shapes.set(type+':'+p.id,{type,p});};
