@@ -12,6 +12,7 @@ import{entrySnapshot}from'./entry-snapshot.mjs';
 import{priceCrosshair}from'./chart-crosshair.js';
 import{chartDrawingTools}from'./chart-drawing.js';
 import{entryReviewCard}from'./entry-review.js';
+import{chartStructureAt,renderChartStructure,showStructureCrossings,showStructureZones,structureControls}from'./chart-structure.js';
 const GUIDE_RULES=STRATEGY_RULES.map(r=>['tp1','tp2'].includes(r.key)?{...r,label:r.key==='tp1'?'과거 신호 TP1 · 1.5R':'과거 신호 TP2 · 2.5R',rule:r.key==='tp1'?'TP1은 신호 당시 초기 위험의 1.5배로 고정합니다. 추세·수렴 진입은 최근 5봉 저점을 참고한 0.75~1.5ATR 위험, 과매도 반등은 해당 구간 저점−0.2ATR의 0.75~2ATR·8% 이내 위험을 씁니다. 진입 다음 봉부터 고가 도달을 확인합니다.':r.rule}:r);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;},ns='http://www.w3.org/2000/svg',svg=(tag,attrs={},text)=>{const n=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,String(v));if(text!=null)n.textContent=text;return n;},num=(v,d=2)=>Number.isFinite(v)?v.toLocaleString('ko-KR',{maximumFractionDigits:d}):'—';
 const viewStates=new Map();
@@ -33,6 +34,7 @@ export function guideView(data,options={}){
  for(const[key,label]of[['averages','이동평균'],['signals','신호 표시'],['patterns','삼각수렴·박스 패턴'],['levels','신호 진입가·TP']]){const l=el('label'),input=el('input');input.type='checkbox';input.checked=prefs[key];input.dataset.guideToggle=key;input.onchange=()=>{prefs[key]=input.checked;draw();};l.append(input,document.createTextNode(label));toggleControls.append(l);}if(options.settingsHost)options.settingsHost.replaceChildren(toggleControls);else controls.append(toggleControls);section.append(controls);
  const volumeLabel=el('label','거래량 영역 '),volumeControl=el('input');volumeControl.type='range';volumeControl.min='1';volumeControl.max='50';volumeControl.step='1';volumeControl.value=Math.round(prefs.volumeFraction*100);volumeControl.setAttribute('aria-label','거래량 영역 높이');volumeControl.dataset.volumeControl='';volumeControl.oninput=()=>{prefs.volumeFraction=+volumeControl.value/100;redraw();};const saveVolume=()=>{try{localStorage.setItem('chart-volume-fraction-v1',String(prefs.volumeFraction));}catch{}};volumeControl.onchange=saveVolume;volumeLabel.append(volumeControl);(options.settingsHost||toggleControls).append(volumeLabel);
  const drawingHost=el('div',null,'guide-drawing-controls');controls.append(drawingHost);
+ if(options.structure)toggleControls.append(structureControls(()=>draw()));
  const content=el('div',null,'guide-content');section.append(content);
  const viewKey=[data.market,data.symbol,prefs.frame].join(':'),stateKey=(options.range||prefs.count)+':'+(options.viewRevision||0);let view=viewStates.get(viewKey);
  if(!view||view.key!==stateKey){view={key:stateKey,count:0,follow:true,startAt:null,price:null};if(viewStates.size>30)viewStates.delete(viewStates.keys().next().value);viewStates.set(viewKey,view);}
@@ -122,15 +124,28 @@ export function guideView(data,options={}){
   action('zoom-in','시간 확대 +',()=>zoomWindow(guide.frames,view,.75));action('zoom-out','시간 축소 −',()=>zoomWindow(guide.frames,view,1.35));
   action('latest','최신으로',()=>{view.follow=true;});action('auto-price','가격 자동',()=>{view.price=null;});
   const viewLabel=el('span',when(frames[0].asOf,frame)+' ~ '+when(frames.at(-1).asOf,frame)+' · '+frames.length+'봉'+(view.follow?' · 최신 추적':' · 과거 조회'),'guide-window-label');navigation.append(viewLabel);content.append(navigation);
+  const model=options.structure?chartStructureAt(guide.frames,window.end-1,options.structure.metadata):null;
   const width=Math.max(320,Math.round(options.width||1000)),height=Math.max(220,options.height||420),pane=chartPaneLayout(height,prefs.volumeFraction),volBottom=pane.volumeBottom,volHeight=pane.volumeHeight,scroll=el('div',null,'guide-plot-scroll'),plot=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img',tabindex:0,'aria-label':(frame.timeframe==='1d'?'일봉':'4시간봉')+' 가격과 이동평균·거래량·보조 신호. 좌우 방향키로 봉 조회.'});plot.style.height=height+'px';scroll.append(plot);content.append(scroll);volumeControl.value=Math.round(pane.volumeFraction*100);
   const currentTriangle=frames.at(-1).pattern?.triangle,triangle=(currentTriangle?.state!=='failed'?currentTriangle:null)||frames.findLast(f=>f.pattern?.triangleSignal)?.pattern.triangle,projected=prefs.patterns&&view.follow&&triangle&&triangle.state!=='failed'?Math.min(30,Math.max(0,Math.ceil(triangle.apex-(window.end-1)))):0;
-  const horizontal=chartHorizontalLayout(width,frames.length,projected),{left,right,step}=horizontal,top=pane.top,bottom=pane.priceBottom,x=i=>left+(i+.5)*step;
-  const values=[...frames.flatMap(p=>[p.high,p.low,p.close,...(prefs.averages?GUIDE_LINES.map(l=>p[l.key]):[])]),...(prefs.levels?[...(signal?.status==='active'?[signal.entry,signal.tp1,signal.tp2]:[])]:[])].filter(v=>Number.isFinite(v)&&v>0),lo=Math.min(...values),hi=Math.max(...values),pad=(hi-lo||hi*.01)*.09,min=view.price?.min??lo-pad,max=view.price?.max??hi+pad,y=v=>bottom-(v-min)/(max-min)*(bottom-top);
+  const crossingRoom=showStructureCrossings()?Math.max(0,...(model?.crossings||[]).map(h=>h.index-window.end+2)):0;
+  const horizontal=chartHorizontalLayout(width,frames.length,Math.max(projected,crossingRoom)),{left,right,step}=horizontal,top=pane.top,bottom=pane.priceBottom,x=i=>left+(i+.5)*step;
+  const values=[...frames.flatMap(p=>[p.high,p.low,p.close,...(prefs.averages?GUIDE_LINES.map(l=>p[l.key]):[])]),...(prefs.levels?[...(signal?.status==='active'?[signal.entry,signal.tp1,signal.tp2]:[])]:[])].filter(v=>Number.isFinite(v)&&v>0);
+  const visibleLow=Math.min(...values),visibleHigh=Math.max(...values),pad=(visibleHigh-visibleLow||visibleHigh*.01)*.09;
+  const nearZones=showStructureZones()?(model?.zones||[]).filter(zone=>zone.lower>=visibleLow-pad&&zone.upper<=visibleHigh+pad):[];
+  const lo=Math.min(visibleLow,...nearZones.map(zone=>zone.lower)),hi=Math.max(visibleHigh,...nearZones.map(zone=>zone.upper));
+  const min=view.price?.min??lo-pad,max=view.price?.max??hi+pad,y=v=>bottom-(v-min)/(max-min)*(bottom-top);
   plot.dataset.lastBarX=String(horizontal.lastX);plot.dataset.plotRight=String(right);plot.dataset.rightPadding=String(horizontal.padding);plot.dataset.volumeHeight=String(volHeight);plot.dataset.volumeSeparator=String(pane.separator);plot.dataset.viewStart=frames[0].asOf;plot.dataset.viewEnd=frames.at(-1).asOf;plot.dataset.viewCount=String(frames.length);plot.dataset.priceMin=String(min);plot.dataset.priceMax=String(max);plot.dataset.follow=String(view.follow);
   const axisStep=data.currency==='KRW'?Math.max(1,10**Math.max(0,Math.floor(Math.log10((max-min)/4))-1)):null;
   for(let i=0;i<5;i++){const value=max-(max-min)*i/4,tick=axisStep?Math.round(value/axisStep)*axisStep:value,yy=y(tick);plot.append(svg('line',{x1:left,x2:right,y1:yy,y2:yy,stroke:'#293b47'}),svg('text',{'data-price-tick':'',x:right+9,y:yy+4,fill:'#b2c4cf','font-size':11},num(tick,data.currency==='KRW'?0:2)));}
   const volMax=Math.max(1,...frames.map(p=>p.volume||0));plot.append(svg('text',{x:left,y:pane.separator+17,fill:'#b2c4cf','font-size':11},'거래량 · 경계선 ↕ 크기 조절'),svg('text',{x:right+9,y:pane.separator+17,fill:'#b2c4cf','font-size':10},num(volMax,0)));
   const defs=svg('defs'),clip=svg('clipPath',{id:'price-clip-'+viewKey.replace(/[^a-z0-9]/gi,'')});clip.append(svg('rect',{x:left,y:top,width:right-left,height:bottom-top}));defs.append(clip);plot.append(defs);const pricePane=svg('g',{'clip-path':'url(#'+clip.id+')','data-price-pane':''});plot.append(pricePane);
+  if(model){
+   const livePrice=view.follow?chartPriceSummary(data)?.price:null;
+   const reference=livePrice>0?livePrice:model.last?.close;
+   content.append(renderChartStructure(model,{x,y,plot,pricePane,window,left,right,top,bottom,format:price,
+    when:at=>when(at,frame),currency:data.currency,metadata:options.structure.metadata,reference,
+    referenceLabel:livePrice>0?'최신 표시 가격':'마감 가격',historical:!view.follow}));
+  }
   if(prefs.patterns){
    const shapes=new Map(),add=(type,p)=>{if(p&&p.state!=='failed')shapes.set(type+':'+p.id,{type,p});};
    for(const f of frames){if(f.pattern?.triangleSignal)add('triangle',f.pattern.triangle);if(f.pattern?.boxSignal)add('boxRetest',f.pattern.box);}
