@@ -5,6 +5,8 @@ import{entryTrigger,ENTRY_KEYS}from'./entry-types.mjs';
 import{formatPrice,formatTarget,formatPriceReason,displayPrice,priceDistancePct}from'./price-display.mjs';
 import{chartPriceSummary}from'./chart-price.mjs';
 import{viewWindow,setWindow,zoomWindow,scalePrice,chartPaneLayout,volumeFractionAt,chartHorizontalLayout}from'./chart-viewport.mjs';
+import{SHORT_FRAMES}from'./intraday-feed.mjs';
+import{prepareAuction,renderAuction}from'./chart-auction.js';
 import{GUIDE_LINES}from'./chart-guide-core.mjs';
 import{STRATEGY_RULES}from'./strategy-core.mjs';
 import{buildTradePlan,PLAN_RULES}from'./trade-plan.mjs';
@@ -22,21 +24,22 @@ const when=(at,frame)=>frame.timeframe==='1d'?at:new Date(at).toLocaleString('ko
 const trendLabel={up:'상승 정렬',down:'하락 정렬',mixed:'혼조',insufficient:'이동평균 준비 중'};
 export function guideView(data,options={}){
  const price=v=>formatPrice(v,data.currency),target=v=>formatTarget(v,data.currency),reason=s=>formatPriceReason(String(s||'').replaceAll('20봉 고가 대비 낙폭','관찰 시작 시 20봉 고가 대비 낙폭'),data.currency);
- if(options.frame)prefs.frame=options.frame;
+ let guideFrame=options.frame||prefs.frame;
  if(options.count)prefs.count=options.count;
  const section=el('section',null,'panel chart-guide');section.setAttribute('aria-label','공개 규칙 보조지표');
  const head=el('div',null,'guide-heading');head.append(el('div','LIVE CHART · 자체 규칙 v3','eyebrow'));
  section.append(head,el('p','가격·거래량·이동평균·매매 신호를 함께 봅니다. 진행 봉의 잠정 신호는 가격 변화에 따라 사라질 수 있습니다.','guide-note'));
  const toggleControls=el('div',null,'guide-toggle-controls');
  const controls=el('div',null,'guide-controls'),tabs=el('div',null,'guide-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','보조지표 봉 주기');
- for(const[key,label]of[['daily','일봉'],['fourHour','4시간봉'],...(options.allowFifteenMinute?[['fifteenMinute','15분봉']]:[])]){const b=el('button',label);b.type='button';b.dataset.guideFrame=key;b.onclick=()=>{if(options.onFrame)options.onFrame(key);else{prefs.frame=key;draw();}};tabs.append(b);}
+ for(const[key,label]of[['daily','일봉'],['fourHour','4시간봉'],...(options.allowFifteenMinute?Object.entries(SHORT_FRAMES).map(([key,{label}])=>[key,label]):[])]){const b=el('button',label);b.type='button';b.dataset.guideFrame=key;b.onclick=()=>{if(options.onFrame)options.onFrame(key);else{guideFrame=key;draw();}};tabs.append(b);}
  const range=el('label','표시 봉 수 '),select=el('select');select.setAttribute('aria-label','보조지표 표시 봉 수');for(const count of[22,60,66,120,132,240,252,500]){const o=el('option',count===500?'전체 (최대 500봉)':count+'봉');o.value=count;select.append(o);}select.value=prefs.count;select.onchange=()=>{prefs.count=+select.value;draw();};range.append(select);controls.append(tabs);if(!options.range)controls.append(range);
- for(const[key,label]of[['averages','이동평균'],['signals','신호 표시'],['patterns','삼각수렴·박스 패턴'],['levels','신호 진입가·TP']]){const l=el('label'),input=el('input');input.type='checkbox';input.checked=prefs[key];input.dataset.guideToggle=key;input.onchange=()=>{prefs[key]=input.checked;draw();};l.append(input,document.createTextNode(label));toggleControls.append(l);}if(options.settingsHost)options.settingsHost.replaceChildren(toggleControls);else controls.append(toggleControls);section.append(controls);
- const volumeLabel=el('label','거래량 영역 '),volumeControl=el('input');volumeControl.type='range';volumeControl.min='1';volumeControl.max='50';volumeControl.step='1';volumeControl.value=Math.round(prefs.volumeFraction*100);volumeControl.setAttribute('aria-label','거래량 영역 높이');volumeControl.dataset.volumeControl='';volumeControl.oninput=()=>{prefs.volumeFraction=+volumeControl.value/100;redraw();};const saveVolume=()=>{try{localStorage.setItem('chart-volume-fraction-v1',String(prefs.volumeFraction));}catch{}};volumeControl.onchange=saveVolume;volumeLabel.append(volumeControl);(options.settingsHost||toggleControls).append(volumeLabel);
+ for(const[key,label]of[['averages','이동평균'],['signals','신호 표시'],['patterns','삼각수렴·박스 패턴'],['levels','신호 진입가·TP']]){const l=el('label'),input=el('input');input.type='checkbox';input.checked=prefs[key];input.dataset.guideToggle=key;input.onchange=()=>{prefs[key]=input.checked;if(options.onSettingsChange)options.onSettingsChange();else draw();};l.append(input,document.createTextNode(label));toggleControls.append(l);}if(options.settingsHost)options.settingsHost.replaceChildren(toggleControls);else controls.append(toggleControls);section.append(controls);
+ const volumeLabel=el('label','거래량 영역 '),volumeControl=el('input');volumeControl.type='range';volumeControl.min='1';volumeControl.max='50';volumeControl.step='1';volumeControl.value=Math.round(prefs.volumeFraction*100);volumeControl.setAttribute('aria-label','거래량 영역 높이');volumeControl.dataset.volumeControl='';volumeControl.oninput=()=>{prefs.volumeFraction=+volumeControl.value/100;redraw();};const saveVolume=()=>{try{localStorage.setItem('chart-volume-fraction-v1',String(prefs.volumeFraction));}catch{}};volumeControl.onchange=()=>{saveVolume();options.onSettingsChange?.();};volumeLabel.append(volumeControl);(options.settingsHost||toggleControls).append(volumeLabel);
  const drawingHost=el('div',null,'guide-drawing-controls');controls.append(drawingHost);
- if(options.structure)toggleControls.append(structureControls(()=>draw()));
+ if(options.structure)toggleControls.append(structureControls(options.onSettingsChange||(()=>draw())));
+ const auction=options.auction?prepareAuction(data,options.auction.context):null;
  const content=el('div',null,'guide-content');section.append(content);
- const viewKey=[data.market,data.symbol,prefs.frame].join(':'),stateKey=(options.range||prefs.count)+':'+(options.viewRevision||0);let view=viewStates.get(viewKey);
+ const viewKey=[data.market,data.symbol,guideFrame,options.scope||'single'].join(':'),stateKey=(options.range||prefs.count)+':'+(options.viewRevision||0);let view=viewStates.get(viewKey);
  if(!view||view.key!==stateKey){view={key:stateKey,count:0,follow:true,startAt:null,price:null};if(viewStates.size>30)viewStates.delete(viewStates.keys().next().value);viewStates.set(viewKey,view);}
  let drag=null,current=null,pointers=new Map(),wheelTimer,updateStructure;
  if(options.structure)section.refreshStructure=metadata=>{
@@ -59,24 +62,25 @@ export function guideView(data,options={}){
  section.onpointerup=endPointer;section.onpointercancel=endPointer;section.onlostpointercapture=e=>{if(pointers.has(e.pointerId))endPointer(e);};
 
  function draw(){
-  tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.guideFrame===prefs.frame)));content.replaceChildren();
+  tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.guideFrame===guideFrame)));content.replaceChildren();
   updateStructure=null;
-  const frame=data.frameInfo||data.reversals?.[prefs.frame],guide=data.guide||frame?.guide;
+  const frame=data.frameInfo||data.reversals?.[guideFrame],guide=data.guide||frame?.guide;
   if(!guide?.frames?.length){content.append(el('p',frame?.reason||'이 주기의 보조지표 자료가 없습니다. 분석 다시 불러오기로 확인해 주세요.','guide-notice'));return;}
   const eventLabel=(key,at)=>key==='pyramid'?'피라미딩 '+(guide.events.find(e=>e.key===key&&e.asOf===at)?.count||1)+'차':ENTRY_KEYS.includes(key)?entryTrigger(guide.frames,guide.frames.findIndex(p=>p.asOf===at),key).label:GUIDE_RULES.find(r=>r.key===key)?.label;
-  const intraday=frame.timeframe!=='1d';
+  const intraday=frame.timeframe!=='1d',frameLabel=SHORT_FRAMES[guideFrame]?.label||(intraday?'4시간봉':'일봉');
   let frames=guide.frames.slice(-Math.min(prefs.count,500));
   if(options.range==='5d'){
    const format=new Intl.DateTimeFormat('sv-SE',{timeZone:frame.timezone||'UTC'});
    const dates=new Set();
    let first=guide.frames.length-1;
    for(;first>=0;first--){
-    const row=guide.frames[first],date=format.format(new Date(row.start||row.asOf));
+    const row=guide.frames[first],date=row.sessionDate||format.format(new Date(row.start||row.asOf));
     dates.add(date);
     if(dates.size>5)break;
    }
    frames=guide.frames.slice(first+1);
   }else if(options.range){const end=new Date(guide.frames.at(-1).asOf),months=({'1mo':1,'3mo':3,'6mo':6,'1y':12,'2y':24})[options.range];end.setUTCMonth(end.getUTCMonth()-months);frames=guide.frames.filter(p=>Date.parse(p.asOf)>=end.getTime()).slice(intraday?-1200:-500);}
+  if(options.compact)frames=frames.slice(-88);
   if(!view.count)view.count=frames.length;
   const window=viewWindow(guide.frames,view);frames=guide.frames.slice(window.start,window.end);
   const last=guide.frames.at(-1),title=el('div',null,'guide-latest');title.append(el('strong',trendLabel[last.trend],'guide-trend guide-'+last.trend),el('span',(last.provisional?'진행 봉 · 잠정 ':'최근 마감봉 ')+price(last.close)+' '+data.currency),el('span',(last.start?when(last.start,frame)+' → ':'')+when(last.asOf,frame)+(intraday?' (현지)':'')));content.append(title);
@@ -84,13 +88,14 @@ export function guideView(data,options={}){
   if(frame.status==='stale'||data.status==='stale')content.append(el('p','새 자료 연결 지연 · 이전 분석과 원래 기준 시각을 유지합니다.','guide-notice'));
   content.append(el('p',frame.sessionNote||'진행 봉 포함 · 30초마다 조회','guide-note'));
   if(frame.sourceThrough)content.append(el('p',(intraday?'분봉 기준 ':'가격·일봉 조회 기준 ')+new Date(frame.sourceThrough).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST · 제공처 지연 가능','guide-note'));
-  const candidate=reboundCandidate(guide.frames.slice(0,window.end)),support=frames.at(-1).supportBounce;
+  const candidate=options.compact?null:reboundCandidate(guide.frames.slice(0,window.end)),support=frames.at(-1).supportBounce;
   if(candidate){const note=el('div',null,'guide-bounce guide-notice');note.dataset.reboundCandidate='true';note.append(el('strong','지지 반등 후보 · '+candidate.pattern),el('p','지지 관찰 '+price(candidate.lower)+' ~ '+price(candidate.upper)+' '+data.currency+' · 무효 기준 '+price(support.floor)),el('p',candidate.checks.filter(c=>c.met).map(c=>c.label).join(' · ')),el('p',candidate.blocked.join(' · ')),el('p','가격이 싸다는 이유로 매수하지 않습니다. 회복 조건 확인 전이며 승률 검증 중입니다.'));content.append(note);}
   else if(support?.state==='invalidated')content.append(el('p','지지 하단 종가 이탈로 반등 후보가 무효화됐습니다.','guide-notice'));
   if(intraday&&guide.indicatorBasis==='observed-bars')content.append(el('p','중간 누락이 있어 이평선은 수신한 유효봉으로 계산합니다. 누락 구간의 거래 추적은 초기화하며 이후 20봉은 신규 진입을 보류합니다.'+(guide.gapGuardRemaining?' 현재 '+guide.gapGuardRemaining+'봉 더 확인 대기.':''),'guide-note'));
-  const trade=frames.at(-1).trade,plan=buildTradePlan(guide.frames.slice(0,window.end),{maxRiskPct:prefs.maxRiskPct}),distance=v=>Number.isFinite(v)?((v/plan.entry-1)*100>=0?'+':'')+num((v/plan.entry-1)*100,2)+'%':'—';
+  const plan=options.compact?null:buildTradePlan(guide.frames.slice(0,window.end),{maxRiskPct:prefs.maxRiskPct});
   if(options.dashboardHost)content.append(entryReviewCard(guide.frames.slice(0,window.end),{currency:data.currency,timeframe:frame.timeframe,stale:frame.status==='stale'||data.status==='stale'||data.quote?.status==='stale',historical:!view.follow,maxRiskPct:prefs.maxRiskPct,quotePrice:data.quote?.price,schedule:options.schedule}));
   const signal=entrySnapshot(guide,frames.at(-1).asOf),signalCard=el('div',null,'guide-entry');signalCard.dataset.entryStatus=signal?.status||'none';signalCard.dataset.entryType=signal?.entryType||'none';
+  if(!options.compact){
   signalCard.append(el('h3',view.follow?'최근 진입 신호':'이 시점까지의 최근 진입 신호'));
   if(signal){
    const state=signal.status==='closed'?(signal.exitProvisional?'종료 신호 잠정':'종료된 신호'):signal.status==='active'?(signal.provisional?'잠정 진입 · 진행 봉':'진입 후 추적 중'):'추적 상태 미확인';
@@ -98,7 +103,7 @@ export function guideView(data,options={}){
    signalCard.append(el('span',state,'guide-entry-state'));const cells=el('div',null,'guide-entry-grid');
    const quote=chartPriceSummary(data),useQuote=view.follow&&quote?.source==='quote'&&Number.isFinite(Date.parse(quote.priceDate))&&Date.parse(quote.priceDate)>=Date.parse(signal.referenceAt),referencePrice=useQuote?quote.price:signal.referencePrice,referenceAt=useQuote?quote.priceDate:signal.referenceAt;
    for(const[key,label,value,note]of[
-    ['date',signal.entryLabel+' 신호',when(signal.asOf,frame),intraday?(frame.timeframe==='15m'?'15분봉':'4시간봉')+' · 현지 시간':'일봉'],
+    ['date',signal.entryLabel+' 신호',when(signal.asOf,frame),intraday?frameLabel+' · 현지 시간':'일봉'],
     ['price','신호 기준 진입가',signal.entry,signal.provisional?'진행 봉 가격 · 마감 전 변경 가능':'신호 발생 봉의 종가'],
     ['tp1','TP1',signal.tp1,signal.tp1Hit?'신호 이후 고가 도달 확인':'신호 당시 고정 · 1.5R'],
     ['tp2','TP2',signal.tp2,signal.tp2Hit?'신호 이후 고가 도달 확인':'신호 당시 고정 · 2.5R'],
@@ -122,6 +127,7 @@ export function guideView(data,options={}){
   if(data.reversal?.label)content.append(el('p',data.reversal.label+' · 20·60봉선 기준'+(last.provisional?' · 진행 봉 포함 잠정 판정':''),'guide-note'));
   if(data.metrics)content.append(el('p','추세 강도 ADX(14) '+num(data.metrics.adx,1)+' · +DI '+num(data.metrics.plusDI,1)+' / −DI '+num(data.metrics.minusDI,1)+' · ADX 25 이상은 강한 추세, 방향은 위 추세 판정과 별도로 확인하세요.','guide-note'));
   if(guide.missingLines.length)content.append(el('p',guide.missingLines.join(' · ')+' 자료 부족 — '+guide.observations+'개 봉만 수신했습니다.','guide-notice'));
+  }
   const navigation=el('div',null,'guide-navigation');
   const action=(key,text,run)=>{const b=el('button',text);b.type='button';b.dataset.guideAction=key;b.onclick=()=>{run();redraw();};navigation.append(b);return b;};
   action('back','← 과거',()=>setWindow(guide.frames,view,window.start-Math.max(1,Math.round(window.count*.5)),window.count)).disabled=window.start===0;
@@ -130,7 +136,7 @@ export function guideView(data,options={}){
   action('latest','최신으로',()=>{view.follow=true;});action('auto-price','가격 자동',()=>{view.price=null;});
   const viewLabel=el('span',when(frames[0].asOf,frame)+' ~ '+when(frames.at(-1).asOf,frame)+' · '+frames.length+'봉'+(view.follow?' · 최신 추적':' · 과거 조회'),'guide-window-label');navigation.append(viewLabel);content.append(navigation);
   const model=options.structure?chartStructureAt(guide.frames,window.end-1,options.structure.metadata):null;
-  const width=Math.max(320,Math.round(options.width||1000)),height=Math.max(220,options.height||420),pane=chartPaneLayout(height,prefs.volumeFraction),volBottom=pane.volumeBottom,volHeight=pane.volumeHeight,scroll=el('div',null,'guide-plot-scroll'),plot=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img',tabindex:0,'aria-label':(frame.timeframe==='1d'?'일봉':'4시간봉')+' 가격과 이동평균·거래량·보조 신호. 좌우 방향키로 봉 조회.'});plot.style.height=height+'px';scroll.append(plot);content.append(scroll);volumeControl.value=Math.round(pane.volumeFraction*100);
+  const width=Math.max(320,Math.round(options.width||1000)),height=Math.max(220,options.height||420),pane=chartPaneLayout(height,prefs.volumeFraction),volBottom=pane.volumeBottom,volHeight=pane.volumeHeight,scroll=el('div',null,'guide-plot-scroll'),plot=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img',tabindex:0,'aria-label':frameLabel+' 가격과 이동평균·거래량·보조 신호. 좌우 방향키로 봉 조회.'});plot.style.height=height+'px';scroll.append(plot);content.append(scroll);volumeControl.value=Math.round(pane.volumeFraction*100);
   const currentTriangle=frames.at(-1).pattern?.triangle,triangle=(currentTriangle?.state!=='failed'?currentTriangle:null)||frames.findLast(f=>f.pattern?.triangleSignal)?.pattern.triangle,projected=prefs.patterns&&view.follow&&triangle&&triangle.state!=='failed'?Math.min(30,Math.max(0,Math.ceil(triangle.apex-(window.end-1)))):0;
   const crossingRoom=showStructureCrossings()?Math.max(0,...(model?.crossings||[]).map(h=>h.index-window.end+2)):0;
   const horizontal=chartHorizontalLayout(width,frames.length,Math.max(projected,crossingRoom)),{left,right,step}=horizontal,top=pane.top,bottom=pane.priceBottom,x=i=>left+(i+.5)*step;
@@ -218,11 +224,18 @@ export function guideView(data,options={}){
   },{passive:false});
   axis.ondblclick=e=>{e.stopPropagation();view.price=null;redraw();};axis.onkeydown=e=>{if(['ArrowUp','ArrowDown','Home'].includes(e.key)){e.preventDefault();e.stopPropagation();view.price=e.key==='Home'?null:scalePrice({min,max},e.key==='ArrowUp'?.85:1/.85);redraw();content.querySelector('[data-price-axis]')?.focus({preventScroll:true});}};
   plot.onkeydown=e=>{if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();setWindow(guide.frames,view,window.start+(e.key==='PageUp'?-1:1)*Math.round(window.count*.5),window.count);redraw();}else if(['+','=','-'].includes(e.key)){e.preventDefault();zoomWindow(guide.frames,view,e.key==='-'?1.35:.75);redraw();}else if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();choose(e.key==='Home'?0:e.key==='End'?frames.length-1:selected+(e.key==='ArrowLeft'?-1:1));}};choose(selected,false);
-  chartDrawingTools({host:drawingHost,plot,section,rows:guide.frames,geometry:{left,right,top,bottom,min,max,start:window.start,end:window.end,step},identity:{market:data.market,symbol:data.symbol,frame:prefs.frame,currency:data.currency},format:price,onInteractionEnd:options.onInteractionEnd});
+  if(!options.compact)chartDrawingTools({host:drawingHost,plot,section,rows:guide.frames,geometry:{left,right,top,bottom,min,max,start:window.start,end:window.end,step},identity:{market:data.market,symbol:data.symbol,frame:guideFrame,currency:data.currency},format:price,onInteractionEnd:options.onInteractionEnd});
+  if(auction){
+   const auctionBands=svg('g',{'data-auction-bands':''});
+   pricePane.prepend(auctionBands);
+   content.append(renderAuction(auction,{frames,atLatest:view.follow,format:price,when:at=>when(at,frame),currency:data.currency,
+    plot,layer:auctionBands,x,y,left,right,top,bottom}));
+  }
   content.append(el('p','가격·거래량 경계선: 위아래로 끌어 크기 조절 · 차트 드래그: 좌우·상하 이동 · 휠/두 손가락: 시간 확대·축소 · 작도: 두 지점 선택으로 추세선 · 오른쪽 가격축 드래그/휠: 가격 범위 조절 · 가격축 더블클릭: 자동 범위. 수신된 이력 안에서 이동합니다.','guide-note'));
   const events=guide.events.filter(e=>e.asOf>=frames[0].asOf&&e.asOf<=frames.at(-1).asOf),list=el('div',null,'guide-events');list.append(el('h4','이 구간의 최근 신호 · '+events.length+'건'));
   if(!events.length)list.append(el('p','공개 규칙에 맞는 새 신호가 없습니다.','guide-note'));
   for(const e of events.slice(-8).reverse()){const rule=GUIDE_RULES.find(r=>r.key===e.key),row=el('details');row.append(el('summary',when(e.asOf,frame)+' · '+(e.provisional?'[잠정] ':'[마감] ')+rule.label+' · 신호 가격 '+price(e.close)),el('p',reason(e.reason)),el('p',rule.rule));list.append(row);}content.append(list);
+  if(options.compact){for(const child of [...content.children])if(!child.matches('.guide-plot-scroll,.guide-navigation,.guide-inspect,.guide-latest,.guide-notice,.chart-auction'))child.remove();return;}
   if(options.dashboardHost){
    const opened=[...(options.notesHost?.querySelectorAll('details')||[])].map(d=>d.open);options.dashboardHost.replaceChildren();const more=el('details',null,'guide-more');more.append(el('summary','시세·추세 상세 · 최근 신호'));
    for(const child of [...content.children]){

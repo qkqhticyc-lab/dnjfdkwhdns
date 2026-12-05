@@ -84,3 +84,35 @@ body.chart-embedded #chart-refresh{margin-left:auto;width:32px;height:32px;paddi
 .chart-center .guide-chart-readout .guide-inspect{margin:0;color:#c8d6de}.chart-center .guide-chart-readout .guide-legend{padding:0;gap:4px 12px}body.chart-embedded .guide-chart-readout .guide-inspect{margin:0;color:#c8d6de}body.chart-embedded .guide-chart-readout .guide-legend{display:flex;padding:0;font-size:10px}@media(min-width:1100px){body.chart-focus .chart-center .guide-chart-readout .guide-inspect{display:block}body.chart-focus .chart-center .guide-chart-readout .guide-legend{display:flex}}@media(max-width:1099px){.chart-center .guide-chart-readout{display:none}}
 
 #chart-latest-price .chart-price-session{display:block;font-size:11px;line-height:1.5;font-weight:400;color:#718078;margin-bottom:2px}
+.chart-matrix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.chart-matrix-card{min-width:0;padding:8px;background:#f5f8f6;border:1px solid #dce5de;border-radius:10px}
+.chart-matrix-card h3{font-size:13px;margin:0 0 3px}
+.chart-series-note{font-size:10px;color:#536d62;margin:0 0 6px}
+.chart-matrix-card .guide-controls,.chart-matrix-card .guide-methods{display:none}
+.chart-center:has(.chart-matrix) #chart-range-select{display:none}
+.chart-matrix-card .chart-guide{padding:0;border:0;margin:0;min-width:0}
+.chart-center .chart-controls{flex-wrap:wrap}
+.chart-center .chart-controls>.guide-controls{min-width:0;max-width:100%;flex-wrap:wrap;flex-shrink:1}
+.guide-controls .guide-tabs{min-width:0;max-width:100%;flex-wrap:wrap}
+#chart-matrix-toggle,#chart-nq{white-space:nowrap}
+#chart-auction-toggle{white-space:nowrap}
+#chart-series-time{margin:3px 0 7px;font-size:11px;color:#536d62}
+.chart-auction{padding:12px;margin:8px 0;background:#f1f7f3;border:1px solid #d5e3da;border-radius:9px;font-size:12px}
+.chart-auction h3{margin:0 0 8px;font-size:14px}
+.chart-auction p{margin:5px 0;line-height:1.55}
+.auction-overview{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0 0 8px}
+.auction-overview dt,.auction-note{color:#4e685c}
+.auction-overview dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.auction-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.auction-actions button,.auction-history button{font-size:11px;padding:4px 7px}
+.auction-actions button[aria-pressed=true],#chart-auction-toggle[aria-pressed=true],#chart-matrix-toggle[aria-pressed=true]{background:#24705f;color:#fff;border-color:#24705f}
+.auction-detail{margin:8px 0;padding:7px;background:#fff;border-radius:6px;overflow-wrap:anywhere}
+.auction-history summary,[data-auction-zone],[data-auction-signal]{cursor:pointer}
+.auction-history ul{display:flex;flex-wrap:wrap;gap:5px;list-style:none;padding:0}
+.auction-note{font-size:11px}
+.auction-comparison summary{cursor:pointer;font-weight:600}
+.auction-comparison-scroll{overflow:auto}
+.auction-comparison table{border-collapse:collapse;width:100%;white-space:nowrap}
+.auction-comparison th,.auction-comparison td{text-align:left;padding:5px 8px;border-bottom:1px solid #d5e3da}
+body.chart-focus:has(.chart-matrix) .chart-center.stock-chart-panel{overflow:auto}
+@media(max-width:760px){.chart-center .chart-controls>.guide-controls{flex-basis:100%}.chart-center .guide-tabs button{padding-inline:7px}.chart-matrix{grid-template-columns:minmax(0,1fr)}.chart-matrix-card{padding:6px}.chart-center .chart-matrix .guide-chart-readout{display:block}.chart-center .chart-matrix .guide-chart-readout .guide-legend{display:none}}
