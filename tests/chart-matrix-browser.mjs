@@ -99,6 +99,24 @@ try{
           await page.locator('[data-workspace-open=watchlist]').click();
           assert.equal(await page.locator('[data-chart-panel=watchlist]').getAttribute('data-open'),'true');
           await page.keyboard.press('Escape');
+          if(symbol==='삼성전자'){
+            await page.locator('[data-workspace-open=settings]').click();
+            await page.locator('#chart-display-settings [data-display-toggle=rsi]').check();
+            await page.keyboard.press('Escape');
+            assert.equal(await page.locator('.matrix-plot [data-guide-rsi]').count(),4);
+            const low=()=>page.locator(plot).evaluateAll(nodes=>nodes.map(n=>n.dataset.priceMin));
+            const before=await low();
+            await page.locator('.matrix-plot [data-price-axis]').first().press('ArrowUp');
+            const after=await low();
+            assert.notEqual(after[0],before[0]);
+            assert.deepEqual(after.slice(1),before.slice(1));
+            await page.locator('#chart-title').click();
+            await page.locator('#chart-query').fill('NQ=F');
+            await page.getByRole('option',{name:/NQ=F/}).first().click();
+            await page.locator(plot).nth(3).waitFor({timeout:24000});
+            assert.match(await page.locator('#chart-title').textContent(),/NQ=F/);
+            assert.equal(await page.locator('body.chart-focus').count(),1);
+          }
         }
         if(mobile&&symbol==='삼성전자'){
           await page.screenshot({path:'outputs/chart-matrix-mobile.png'});
