@@ -3,11 +3,10 @@ import {GUIDE_LINES} from './chart-guide-core.mjs';
 const key='chart-display-v1';
 const common={ema8:false,ema14:false,ema21:true,ema55:true,sma100:false,sma200:true,
   volume:true,rsi:false,auto:false,channels:false,horizontal:false,fibonacci:false,zones:false,
-  patterns:false,signals:true,levels:true,news:false,auction:false};
+  patterns:false,signals:true,levels:true,news:false,auction:true};
 const presets={
   basic:['기본',common],
-  trend:['추세·패턴',{...common,auto:true,channels:true,horizontal:true,patterns:true}],
-  auction:['매물대·트랩',{...common,auction:true}],
+  trend:['추세·패턴',{...common,auto:true,channels:true,horizontal:true,patterns:true,auction:false}],
   custom:['사용자 설정',null]
 };
 const labels={volume:'거래량',rsi:'RSI',patterns:'삼각수렴·박스',signals:'진입·청산 마커',
@@ -19,7 +18,7 @@ export function initChartDisplay(change){
   try{
     const saved=JSON.parse(localStorage.getItem(key)||'null');
     const legacy=JSON.parse(localStorage.getItem('chart-structure-options-v1')||'null');
-    if(saved?.selected==='entry')selected='basic';
+    if(['entry','auction'].includes(saved?.selected))selected='basic';
     else if(saved&&Object.hasOwn(presets,saved.selected))selected=saved.selected;
     else if(legacy&&typeof legacy==='object'){
       selected='custom';

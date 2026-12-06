@@ -61,11 +61,9 @@ function condition(zone,price){
   return `${lo} 위를 지킨 뒤 ${hi} 위로 마감하는지 확인합니다. ${lo} 아래에서 마감하면 이 지지 가정을 취소합니다.`;
 }
 
-function showZone(zone,{format,model,reference,referenceLabel,when,trigger,currency}){
-  const panel=el('dialog',null,'chart-structure-dialog');
-  const head=el('div',null,'chart-structure-dialog-head'),close=el('button','닫기');
-  close.type='button';close.onclick=()=>panel.close();head.append(el('h3',zone.label),close);panel.append(head);
-  panel.append(el('strong',format(zone.lower)+' ~ '+format(zone.upper)+' '+currency),
+function zoneDetail(zone,{format,model,reference,referenceLabel,when,unit}){
+  const panel=el('div');
+  panel.append(el('strong',zone.label),el('p',format(zone.lower)+' ~ '+format(zone.upper)+' '+unit),
     el('p','분석 기준 '+when(model.asOf)+' 마감 · '+trends[model.trend]));
   const distance=reference<zone.lower?(zone.lower/reference-1)*100:reference>zone.upper?(zone.upper/reference-1)*100:0;
   const details=el('dl');
@@ -77,16 +75,11 @@ function showZone(zone,{format,model,reference,referenceLabel,when,trigger,curre
     ['확인·무효화 조건',condition(zone,format)]
   ])details.append(el('dt',key),el('dd',value));
   panel.append(details);
-  document.body.append(panel);panel.setAttribute('aria-label',zone.label+' 상세');
-  panel.addEventListener('close',()=>{panel.remove();trigger?.focus({preventScroll:true});},{once:true});
-  panel.addEventListener('click',e=>{if(e.target===panel){const rect=panel.getBoundingClientRect();
-    if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)panel.close();
-  }});
-  panel.showModal();
+  return panel;
 }
 
 export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right,top,bottom,
-  format,when,currency,metadata,reference,referenceLabel,historical,layers=options,unit=currency}){
+  format,when,currency,metadata,reference,referenceLabel,historical,layers=options,unit=currency,detail}){
   const host=el('section',null,'chart-structure-summary');
   host.setAttribute('aria-label','자동 작도와 핵심 타점');
   if(!model)return host;
@@ -103,6 +96,8 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
   const display=(price,index)=>price/(normalized.get(index)||1);
   const layer=svg('g',{'data-chart-structure-layer':'','pointer-events':'none'});
   pricePane.prepend(layer);
+  const captions=svg('g',{'data-structure-labels':'','pointer-events':'none'});
+  plot.append(captions);
   const xEnd=right,knownEnd=fx(last);
   const available=Math.max(0,(right-knownEnd)/(fx(last+1)-knownEnd));
   const showLine=(line,color,style)=>{
@@ -147,32 +142,37 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
     }
     host.append(el('p',model.channels.length?model.channels.map(c=>c.horizon+' '+trends[c.direction]+' 채널 · '+c.touches+'회 확인').join(' / '):'양쪽 접촉과 변동폭을 충족한 추세 채널이 없습니다.'));
   }
-  const horizontal=(levels,color,kind,dash)=>{
-    const first=Math.max(window.start,last-95,model.adjustments[0]?.index||0);
-    for(const level of levels){
-      const yy=y(level.price);
-      if(yy<top||yy>bottom)continue;
-      const line=svg('line',{x1:fx(first),x2:xEnd,y1:yy,y2:yy,stroke:color,'stroke-dasharray':dash,
-        opacity:.66,'data-structure-line':kind});
-      line.append(svg('title',{},level.label+' '+format(level.price)));layer.append(line);
-      if(kind==='fibonacci')layer.append(svg('text',{x:right-5,y:yy-3,fill:color,'font-size':10,'text-anchor':'end'},level.label.replace('피보나치 ','')));
-    }
+  const first=Math.max(window.start,last-95,model.adjustments[0]?.index||0);
+  const drawLevel=(level,yy,color,kind,dash)=>{
+    const text=level.label+' '+format(level.price),isPivot=kind==='horizontal';
+    layer.append(svg('line',{x1:fx(first),x2:xEnd,y1:yy,y2:yy,stroke:color,'stroke-dasharray':dash,
+      opacity:.55,'data-structure-line':kind}));
+    captions.append(svg('text',{x:isPivot?Math.max(left+4,fx(first)+5):right-5,y:yy-4,fill:color,
+      'font-size':10,'font-weight':600,'text-anchor':isPivot?'start':'end','paint-order':'stroke',
+      stroke:'#101a22','stroke-width':3,'data-structure-line-label':kind},text));
   };
-  if(layers.horizontal)horizontal(model.horizontal,'#b2cdd9','horizontal','5 5');
+  const shown=[],counts=new Map();
+  if(layers.horizontal)for(const level of model.horizontal){
+    const yy=y(level.price),count=counts.get(level.label)||0;
+    if(yy<top+13||yy>bottom||count>=2||shown.some(other=>Math.abs(other.y-yy)<16))continue;
+    const color=level.label==='반복 지지'?colors.support:colors.resistance;
+    drawLevel(level,yy,color,'horizontal','5 5');
+    shown.push({price:level.price,y:yy});counts.set(level.label,count+1);
+  }
   if(layers.fibonacci){
-    horizontal(model.fibonacci?.levels||[],'#cabcff','fibonacci','2 5');
+    for(const level of model.fibonacci?.levels||[]){
+      const yy=y(level.price);
+      if(yy>=top+13&&yy<=bottom)drawLevel(level,yy,'#cabcff','fibonacci','2 5');
+    }
     if(model.fibonacci)host.append(el('p','피보나치 '+trends[model.fibonacci.direction]+' 파동 · '+when(model.fibonacci.a.at)+' ~ '+when(model.fibonacci.b.at)));
   }
   if(layers.zones){
     const row=el('div',null,'chart-structure-zones'),buttons=svg('g',{'data-structure-zone-buttons':''});
     const markerSlots=[];
-    for(const [index,raw] of model.zones.entries()){
+    for(const raw of model.zones){
       const zone=displayedZone(raw,currency);
-      const color=colors[zone.role],label=(index+1)+' '+zone.label;
-      const button=el('button',label+' · '+format(zone.lower)+' ~ '+format(zone.upper));
-      button.type='button';button.dataset.structureZone=zone.role;
-      const open=()=>showZone(zone,{format,model,reference,referenceLabel,when,trigger:button,currency:unit});
-      button.onclick=open;row.append(button);
+      const color=colors[zone.role],label=zone.label;
+      row.append(el('span',label+' · '+format(zone.lower)+' ~ '+format(zone.upper)));
       const xx=Math.max(left,fx(Math.max(last-14,model.adjustments[0]?.index||0)));
       layer.append(svg('rect',{x:xx,y:y(zone.upper),width:Math.max(0,right-xx),
         height:Math.max(1,y(zone.lower)-y(zone.upper)),fill:color,stroke:color,
@@ -181,11 +181,10 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
       if(yy<top+10||yy>bottom-10||markerSlots.some(at=>Math.abs(at-yy)<23))continue;
       markerSlots.push(yy);
       const badge=svg('g',{role:'button',tabindex:0,'aria-label':label,'data-structure-zone-marker':zone.role});
-      badge.append(svg('rect',{x:right-24,y:yy-9,width:21,height:18,rx:4,fill:'#162831',stroke:color}),
-        svg('text',{x:right-13.5,y:yy+4,fill:color,'text-anchor':'middle','font-size':11,'pointer-events':'none'},String(index+1)));
-      badge.onpointerdown=e=>e.stopPropagation();
-      badge.onclick=e=>{e.stopPropagation();open();};
-      badge.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();open();}};
+      const width=label.length*10+8;
+      badge.append(svg('rect',{x:right-width-3,y:yy-9,width,height:18,rx:4,fill:'#162831',stroke:color}),
+        svg('text',{x:right-7,y:yy+4,fill:color,'text-anchor':'end','font-size':10,'pointer-events':'none'},label));
+      detail.bind(badge,()=>zoneDetail(zone,{format,model,reference,referenceLabel,when,unit}));
       buttons.append(badge);
     }
     plot.append(buttons);
@@ -194,6 +193,7 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
   }
   if(showStructureCrossings(layers)){
     for(const hit of model.crossings){
+      if(!shown.some(level=>level.price===hit.price))continue;
       const xx=fx(hit.index),yy=y(hit.price);
       if(xx<=xEnd-5&&yy>=top+5&&yy<=bottom-5){
         const mark=svg('rect',{x:xx-3,y:yy-3,width:6,height:6,fill:'#e7c98d',

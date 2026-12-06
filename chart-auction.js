@@ -146,7 +146,7 @@ function matchingContext(input,cutoff,direction){
   });
 }
 
-export function renderAuction(input,{frames,atLatest,format,when,currency,compact,onDetails,plot,layer,x,y,left,right,top,bottom}){
+export function renderAuction(input,{frames,atLatest,format,when,currency,compact,detail,plot,layer,x,y,left,right,top,bottom,reserveLabel}){
   const cut=atLatest?Infinity:Date.parse(input.model.bars.find(p=>p.asOf===frames.at(-1).asOf)?.end||frames.at(-1).asOf);
   const summary=auctionAt(input.model,cut),panel=node('section',null,'chart-auction');
   panel.setAttribute('aria-label','매물대·트랩 분석');
@@ -168,10 +168,10 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
   panel.append(rows);
   const comparisons=matchingContext(input,cut,current?.side||direction||(summary.trend==='up'||summary.trend==='down'?summary.trend:null));
   if(comparisons.length)panel.append(node('p',comparisons.join(' / '),'auction-note'));
-  const detail=node('div',null,'auction-detail');
-  detail.setAttribute('aria-live','polite');
-  const selectedButtons=[];
-  function show(value){
+  const summaryDetail=node('div',null,'auction-detail');
+  summaryDetail.setAttribute('aria-live','polite');
+  function explain(value){
+    const detail=node('div');
     const {zone,side}=value,key=value.state?title(value)+' · '+statusText[value.state]:value.label;
     const test=zone&&side?(side==='up'?'상단 ': '하단 ')+format(side==='up'?zone.upper:zone.lower)+' 바깥 종가와 후속 구조 확인':null;
     detail.replaceChildren(node('strong',key),node('p',range(zone)+' '+currency+(zone?.touches?.length?' · 접촉 '+zone.touches.length+'회':'')));
@@ -183,23 +183,13 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
     if(value.target)detail.append(node('p','다음 '+(side==='up'?'저항 ':'지지 ')+range(value.target)+' '+currency));
     if(value.reasons?.length)detail.append(node('p','근거 · '+value.reasons.join(' / ')));
     if(value.counter?.length)detail.append(node('p','반대·미확인 근거 · '+value.counter.join(' / ')));
-    selectedButtons.forEach(([button,item])=>button.setAttribute('aria-pressed',String(value===item)));
+    return detail;
   }
   const positions=new Map(frames.map((p,i)=>[p.asOf,i]));
-  const actions=node('div',null,'auction-actions');
-  function detailButton(label,value){
-    const button=node('button',label);button.type='button';button.setAttribute('aria-pressed','false');button.onclick=()=>show(value);
-    selectedButtons.push([button,value]);actions.append(button);return button;
-  }
   function interaction(marker,value){
     marker.setAttribute('role','button');marker.setAttribute('tabindex','0');
     marker.setAttribute('aria-label',value.label||title(value)+' '+statusText[value.state]);
-    marker.onpointerdown=e=>e.stopPropagation();
-    marker.append(svg('title',{}));
-    marker.lastChild.textContent=marker.getAttribute('aria-label');
-    const open=()=>{show(value);if(compact&&onDetails)onDetails(detail.cloneNode(true));else detail.scrollIntoView({block:'nearest'});};
-    marker.onclick=e=>{e.stopPropagation();open();};
-    marker.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();open();}};
+    detail.bind(marker,()=>explain(value));
   }
   const bands=new Map();
   function band(value,color){
@@ -210,22 +200,22 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
       'fill-opacity':.13,stroke:color,'stroke-opacity':.52,'stroke-dasharray':'4 3','data-auction-zone':''});
     const key=z.lower+':'+z.upper,previous=bands.get(key);
     const caption=value.chartLabel||value.label;
-    const label=previous&&caption.includes('후보')?previous.label+' · 후보':caption;
+    const label=previous&&caption.includes('후보')?previous.label.replace(/ · 후보$/,'')+' · 후보':caption;
     interaction(box,value);
     if(previous)previous.box.replaceWith(box);else layer.append(box);
-    bands.set(key,{box,label,color,upper,lower,start});
+    bands.set(key,{box,value,label,color,upper,lower,start});
   }
   for(const [zone,label,side] of [[support,'지지 매물대','down'],[resistance,'저항 매물대','up']]){
-    if(!zone)continue;const value={zone,label,side};detailButton(label,value);band(value,side==='up'?colors.down:colors.up);
+    if(!zone)continue;band({zone,label,side},side==='up'?colors.down:colors.up);
   }
   for(const a of absorption){
     const value={...a,label:(a.side==='up'?'상방':'하방')+' 소화 후보'};
-    detailButton(value.label,value);band(value,colors.pending);
+    band(value,colors.pending);
   }
   if(provisional){
     const value={...provisional,label:'진행 봉 · '+(provisional.side==='up'?'상방':'하방')+' 후보',
       chartLabel:'진행 봉 후보',reason:'진행 중인 봉에서 경계를 넘었습니다. 마감 이후 다시 확인합니다.'};
-    detailButton(value.label,value);band(value,colors.pending);
+    band(value,colors.pending);
   }
   const merged=new Map(summary.events.map(e=>[e.id+':'+e.state+':'+e.at,e]));
   for(const e of input.archive.values())if(positions.has(e.at)&&Date.parse(e.at)<=cut){
@@ -237,7 +227,7 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
     .sort((a,b)=>positions.get(a.at)-positions.get(b.at)).slice(-10);
   const marks=svg('g',{'data-auction-marks':''});plot.append(marks);
   const occupied=[];
-  markerEvents.toReversed().forEach((e)=>{
+  const drawMarks=()=>markerEvents.toReversed().forEach((e)=>{
     const cx=x(positions.get(e.at)),cy=y(e.price);
     if(cy<top||cy>bottom)return;
     const g=svg('g',{'data-auction-signal':e.type,'data-auction-state':e.state});
@@ -248,15 +238,15 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
     g.append(svg('circle',{cx,cy,r:8,fill:'transparent'}));
     if(e.state==='retest')g.append(svg('rect',{x:cx-3,y:cy-3,width:6,height:6,fill:'none',stroke:color}));
     else g.append(svg('path',{d:`M ${cx},${cy+dir*5} l -4,${-dir*7} h 8 z`,fill:color}));
-    if(current?.id===e.id&&current.state===e.state){
-      const xx=Math.max(left+w/2,Math.min(right-w/2,cx)),yy=Math.max(top+13,Math.min(bottom-9,cy+dir*16));
+    const xx=Math.max(left+w/2,Math.min(right-w/2,cx));
+    const yy=[16,30,44].map(offset=>cy+dir*offset).find(at=>reserveLabel(xx,at,w));
+    if(yy!=null){
       const text=svg('text',{x:xx,y:yy,'text-anchor':'middle',fill:color,'font-size':10,'pointer-events':'none',
         'paint-order':'stroke',stroke:'#132029','stroke-width':3});text.textContent=label;g.append(text);
     }
     interaction(g,e);marks.append(g);
   });
   if(current){
-    detailButton(phase,current);
     if(['confirmed','retest','valid'].includes(current.state)){
       const from=x(frames.length-1),color=colors[current.side],stop=y(current.invalidation);
       if(stop>top&&stop<bottom)layer.append(svg('line',{x1:Math.max(left,from-36),x2:right,y1:stop,y2:stop,
@@ -265,32 +255,43 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
         const value={...current,zone:current.target,state:null,startAt:frames.at(-1).asOf,
           label:'조건부 목표 가격 구간',chartLabel:'목표 구간',
           reason:'재시험을 지킨 경우 다음 '+(current.side==='up'?'저항':'지지')+' 가격대입니다.'};
-        detailButton(value.label,value);band(value,color);
+        band(value,color);
       }
     }
   }
-  const captions=svg('g',{'data-auction-captions':'','pointer-events':'none','aria-hidden':'true'});
-  const used=[];
-  for(const {label,color,upper,lower,start} of bands.values()){
+  const captions=svg('g',{'data-auction-captions':''});
+  for(const {box,value,label,color,upper,lower,start} of bands.values()){
     const font=compact?10:11;
-    const desired=[...label].reduce((width,char)=>width+(char===' '?font*.35:font),0);
-    const textWidth=Math.min(desired,right-start-11);
-    if(textWidth<=0)continue;
+    const widthOf=text=>[...text].reduce((width,char)=>width+(char.charCodeAt(0)<128?font*.58:font),0);
+    const withRange=label+'  '+range(value.zone);
+    const caption=!compact&&widthOf(withRange)<right-start-17?withRange:label;
     const middle=(upper+lower)/2;
-    // Keep the longest label near the right edge, where the plot has space after the last candle.
-    let end=right-5;
-    for(const at of used)if(Math.abs(middle-at.middle)<14&&end>at.start&&end-textWidth-7<at.end)end=at.start-4;
-    if(end-textWidth<start+2){
-      if(lower-upper<22)continue;
-      end=right-5;
+    const preferred=middle+font*.34;
+    // Prefer the empty space after the last candle, then stay in the band and slide left.
+    const ends=[0,28,56,84,112,140,168].map(shift=>right-5-shift);
+    let text=caption,baseline=preferred;
+    let end=ends.find(at=>at-widthOf(text)>=start+2&&reserveLabel(at,baseline,widthOf(text),'end'));
+    if(end==null){
+      text=label;
+      const w=widthOf(text);
+      end=ends.find(at=>at-w>=start+2&&reserveLabel(at,baseline,w,'end'));
+      // Narrow bands or nearby signal levels may need a callout connected to the actual band.
+      if(end==null)for(const offset of [15,-15,30,-30,45,-45,60,-60]){
+        baseline=preferred+offset;
+        end=ends.find(at=>at>=start+2&&reserveLabel(at,baseline,w,'end'));
+        if(end!=null)break;
+      }
     }
-    const line=svg('text',{x:end,y:middle+font*.34,fill:color,'font-size':font,'font-weight':650,
-      'text-anchor':'end','data-auction-zone-label':'','paint-order':'stroke',stroke:'#101a22','stroke-width':3,
-      ...(textWidth<desired?{textLength:textWidth,lengthAdjust:'spacingAndGlyphs'}:{})});
-    line.textContent=label;captions.append(line);
-    used.push({middle,start:end-textWidth-7,end});
+    if(end==null)continue;
+    if(baseline!==preferred)captions.append(svg('line',{x1:end,x2:end,y1:middle,y2:baseline-font*.35,
+      stroke:color,opacity:.7,'pointer-events':'none'}));
+    const line=svg('text',{x:end,y:baseline,fill:color,'font-size':font,'font-weight':650,
+      'text-anchor':'end','data-auction-zone-label':'','paint-order':'stroke',stroke:'#101a22','stroke-width':3});
+    line.textContent=text;captions.append(line);
+    interaction(line,value);box.setAttribute('tabindex','-1');
   }
   plot.insertBefore(captions,marks);
+  drawMarks();
   if(compact)return panel;
   const recent=[...merged.values()].filter(e=>e.state==='confirmed').sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(-8).reverse();
   const history=node('details',null,'auction-history');history.append(node('summary','확인 신호 및 검증'));
@@ -298,7 +299,7 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
   for(const e of recent){
     const item=node('li'),button=node('button',when(e.at)+' · '+title(e));
     const outcome=summary.events.findLast(row=>row.id===e.id&&row.state!=='candidate');
-    button.type='button';button.onclick=()=>show({...e,reason:[e.reason,outcome&&outcome.state!=='confirmed'?'후속 상태 '+statusText[outcome.state]:null].filter(Boolean).join(' · ')});
+    button.type='button';button.onclick=()=>summaryDetail.replaceChildren(explain({...e,reason:[e.reason,outcome&&outcome.state!=='confirmed'?'후속 상태 '+statusText[outcome.state]:null].filter(Boolean).join(' · ')}));
     item.append(button);list.append(item);
   }
   history.append(list);
@@ -307,9 +308,7 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
   history.append(node('p','허위 돌파 탐지 '+ratio(metric.detected,metric.failures)+' · 확인 지연 중앙값 '+(metric.delay??'—')+'봉'));
   history.append(node('p','확인 방향 1ATR 도달 '+ratio(metric.correct,metric.evaluated)+' · 구조 목표 도달 '+ratio(metric.targets,metric.targeted)));
   history.append(node('p','마감봉 기준으로 평가합니다. 후속 표본이 부족하거나 누락 구간을 만난 미완료 사례는 집계에서 빠집니다. 확인 기록은 이 브라우저에 보관됩니다.','auction-note'));
-  panel.append(actions,detail,history,node('p','가격과 봉별 거래량(OHLCV)으로 추정한 관찰 구조입니다. 주문장·체결 방향·가격대별 거래량은 미제공입니다.','auction-note'));
-  if(current)show(current);
-  else if(absorption.length)show({...absorption[0],label:'매물대 소화 후보'});
-  else detail.append(node('p','구간이나 신호를 선택하면 근거와 확인 기준을 볼 수 있습니다.'));
+  if(current||absorption.length)summaryDetail.append(explain(current||{...absorption[0],label:'매물대 소화 후보'}));
+  panel.append(summaryDetail,history,node('p','가격과 봉별 거래량(OHLCV)으로 추정한 관찰 구조입니다. 주문장·체결 방향·가격대별 거래량은 미제공입니다.','auction-note'));
   return panel;
 }

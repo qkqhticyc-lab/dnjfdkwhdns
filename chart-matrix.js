@@ -126,7 +126,7 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
         cell.view=guideView(data,{...dimensions,...options,frame:key,range:'5d',scope:'matrix',compact:true,
           onWindow:range=>publishWindow(key,range),onCursor:at=>publishCursor(key,at),
           onExpand:()=>toggle(key),onHeader:header=>{cell.headerData=header;updateHeader(key);},
-          onDetails:openDetails,onInteractionEnd});
+          onInteractionEnd});
         cell.plot.replaceChildren(cell.view);
       }else if(old?.guide!==data.guide||old?.frameInfo.status!==data.frameInfo.status||newSettings||
         cell.mode!==options.mode||cell.auctionEnabled!==!!options.auction||

@@ -25,9 +25,7 @@
 .chart-structure-summary p{margin:4px 0;line-height:1.45}
 .chart-structure-warning{color:#915d2a}
 .chart-structure-zones{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.chart-structure-zones button{font-size:11px;padding:5px 8px;min-height:30px;color:#235b4a}
-.chart-structure-zones button[data-structure-zone=resistance]{color:#8b582e}
-.chart-structure-zones button[data-structure-zone^=invalidate]{color:#9d3c46}
+.chart-structure-zones span{font-size:11px;padding:5px 8px;color:#235b4a}
 [data-structure-zone-marker]{cursor:pointer}
 [data-structure-zone-marker]:focus rect{stroke:#fff;stroke-width:2}
 .chart-structure-dialog{max-width:min(525px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);padding:18px}
@@ -45,3 +43,13 @@
 .guide-plot-scroll>.guide-tabs button[aria-pressed=true]{background:#257562;color:#fff;border-color:#529982}
 .guide-plot-scroll>.guide-tabs button:focus-visible{outline:2px solid #8cdbc2;outline-offset:1px}
 @media(max-width:760px){.guide-plot-scroll>.guide-tabs{padding-inline:9px}.guide-plot-scroll>.guide-tabs button{min-height:30px;min-width:34px}}
+.guide-chart-detail{position:absolute;z-index:6;width:min(290px,calc(100% - 12px));box-sizing:border-box;padding:8px 10px;overflow:auto;overscroll-behavior:contain;background:#172933f5;color:#eff5f8;border:1px solid #6a8b97;border-radius:7px;box-shadow:0 4px 14px #0006;font-size:11px;line-height:1.5;pointer-events:none}
+.guide-chart-detail[hidden]{display:none}
+.guide-chart-detail[data-pinned=true]{pointer-events:auto;padding-right:29px}
+.guide-chart-detail>button{position:absolute;top:3px;right:3px;border:0;background:transparent;color:inherit;padding:1px 5px;line-height:1.15;font-size:17px}
+.guide-chart-detail strong{display:block;font-size:12px}
+.guide-chart-detail p{margin:4px 0 0}
+.guide-chart-detail dl{margin:5px 0 0}
+.guide-chart-detail dt{font-weight:700;margin-top:5px}
+.guide-chart-detail dd{margin:0}
+[data-chart-detail]{cursor:pointer}

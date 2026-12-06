@@ -44,7 +44,7 @@ try{
   for(const mobile of [false,true]){
     const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});
     try{
-      if(mobile)await page.addInitScript(()=>localStorage.setItem('chart-display-v1',JSON.stringify({selected:'entry'})));
+      if(mobile)await page.addInitScript(()=>localStorage.setItem('chart-display-v1',JSON.stringify({selected:'auction'})));
       await page.route('**/functions/v1/stock-chart?**',route=>route.fulfill({json:{
         market:'US',symbol:'MSFT',currency:'USD',frame:'daily',liveVersion:2,exchange:'NASDAQ',
         guide,bars,collectedAt:new Date().toISOString(),frameInfo:{timeframe:'1d',status:'ok'},
@@ -54,7 +54,22 @@ try{
       await chart.waitFor();
       assert.equal(await picker.inputValue(),'basic');
       assert.equal(await picker.locator('[value=entry]').count(),0);
-      assert.equal(await chart.locator('[data-entry-marker]').count(),1);
+      assert.equal(await picker.locator('[value=auction]').count(),0);
+      const mark=chart.locator('[data-entry-marker]');
+      assert.equal(await mark.count(),1);
+      assert.ok((await mark.locator('[data-guide-signal-label]').textContent()).length>0);
+      const details=page.locator('.guide-chart-detail');
+      if(!mobile){
+        await mark.locator('circle').last().hover();
+        assert.match(await details.textContent(),/테스트 진입/);
+        assert.equal(await details.getAttribute('data-pinned'),'false');
+      }
+      await mark.locator('circle').last().click();
+      assert.match(await details.textContent(),/테스트 진입/);
+      assert.equal(await details.getAttribute('data-pinned'),'true');
+      assert.equal(await page.locator('dialog[open]').count(),0);
+      await details.getByRole('button',{name:'차트 상세 닫기'}).click();
+      assert.equal(await details.isVisible(),false);
       const height=()=>chart.evaluate(n=>n.getBoundingClientRect().height);
       const before=await height();
       await page.evaluate(()=>scrollTo(0,180));
@@ -66,11 +81,44 @@ try{
       assert.equal(await height(),before);
       assert.match(await page.locator('.guide-ended-result').textContent(),/종료 수익률 · 봉 가격 기준/);
       assert.doesNotMatch(await page.locator('#chart-dashboard').textContent(),/체결 순서 미확인/);
-      await selectPreset(page,'auction',mobile);
       assert.equal(await chart.locator('[data-entry-marker]').count(),1);
       assert.match((await chart.locator('[data-auction-zone-label]').allTextContents()).join(' / '),/지지 매물대.*저항 매물대/);
+      const support=chart.locator('[data-auction-zone-label]').filter({hasText:'지지 매물대'});
+      await support.click();
+      assert.match(await details.textContent(),/지지 매물대.*접촉/s);
+      assert.equal(await page.locator('dialog[open]').count(),0);
+      await selectPreset(page,'trend',mobile);
+      assert.equal(await chart.locator('[data-auction-bands]').count(),0);
+      const lines=chart.locator('[data-structure-line=horizontal]');
+      const captions=chart.locator('[data-structure-line-label=horizontal]');
+      assert.ok(await lines.count()>0&&await lines.count()<=4);
+      assert.equal(await lines.count(),await captions.count());
+      assert.ok((await captions.allTextContents()).every(text=>/반복 (지지|저항) [\d,.]+/.test(text)));
     }finally{await page.close();}
   }
+  {
+    const bar=(i,close=100,extra={})=>({asOf:new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10),
+      open:close-.2,high:close+.5,low:close-.5,close,volume:100,...extra});
+    const bars=[...Array.from({length:205},(_,i)=>bar(i)),
+      ...Array.from({length:37},(_,i)=>{
+        const close=100+Math.sin(i*Math.PI/4)*(9.7-.15*i);
+        return bar(205+i,close,{open:close-.1,high:close+.2,low:close-.2});
+      }),bar(242,108,{open:106,high:109,low:105,volume:250})];
+    const guide=analyzeStrategy(bars);
+    assert.ok(guide.events.some(event=>event.key==='triangleEntry'));
+    const page=await browser.newPage({viewport:{width:1366,height:768}});
+    try{
+      await page.route('**/functions/v1/stock-chart?**',route=>route.fulfill({json:{
+        market:'US',symbol:'MSFT',currency:'USD',frame:'daily',liveVersion:2,exchange:'NASDAQ',
+        guide,bars,collectedAt:new Date().toISOString(),frameInfo:{timeframe:'1d',status:'ok'},
+      }}));
+      await page.goto(new URL('charts.html?market=US&symbol=MSFT&exchange=NASDAQ',base).href);
+      await page.locator(firstPlot).waitFor();
+      await page.locator('[data-pattern-shape=triangle][data-pattern-state=breakout] polygon').waitFor();
+      assert.match(await page.locator('[data-entry-marker=triangle] [data-guide-signal-label]').textContent(),/삼각수렴 돌파/);
+    }finally{await page.close();}
+  }
+  console.log('Default auction overlay, inline chart details, trend labels and triangle breakout geometry verified.');
   for(const [symbol,query,frame] of symbols){
     for(const mobile of [false,true]){
       const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});
@@ -102,7 +150,6 @@ try{
           assert.ok(positions[1].left>positions[0].left&&positions[2].top>=positions[0].bottom);
           if(symbol==='삼성전자')await page.screenshot({path:'outputs/chart-matrix-desktop.png'});
         }
-        await selectPreset(page,'auction',mobile);
         assert.equal(await page.locator('[data-auction-bands]').count(),4);
         await page.getByRole('button',{name:'시간봉 요약·검증'}).click();
         const dialog=page.getByRole('dialog',{name:'다중 시간봉 분석'});

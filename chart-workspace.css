@@ -178,9 +178,8 @@ body.chart-matrix-mode.chart-focus .chart-mobile-dock{bottom:5px}
 .auction-overview{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0 0 8px}
 .auction-overview dt,.auction-note{color:#4e685c}
 .auction-overview dd{margin:0;font-weight:600;overflow-wrap:anywhere}
-.auction-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
-.auction-actions button,.auction-history button{font-size:11px;padding:4px 7px}
-.auction-actions button[aria-pressed=true],#chart-matrix-toggle[aria-pressed=true]{background:#24705f;color:#fff;border-color:#24705f}
+.auction-history button{font-size:11px;padding:4px 7px}
+#chart-matrix-toggle[aria-pressed=true]{background:#24705f;color:#fff;border-color:#24705f}
 .auction-detail{margin:8px 0;padding:7px;background:#fff;border-radius:6px;overflow-wrap:anywhere}
 .auction-history summary,[data-auction-zone],[data-auction-signal]{cursor:pointer}
 .auction-history ul{display:flex;flex-wrap:wrap;gap:5px;list-style:none;padding:0}
