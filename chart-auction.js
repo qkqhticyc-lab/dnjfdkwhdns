@@ -209,9 +209,11 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
     const box=svg('rect',{x:start,y:upper,width:Math.max(1,right-start),height:Math.max(2,lower-upper),fill:color,
       'fill-opacity':.13,stroke:color,'stroke-opacity':.52,'stroke-dasharray':'4 3','data-auction-zone':''});
     const key=z.lower+':'+z.upper,previous=bands.get(key);
+    const caption=value.chartLabel||value.label;
+    const label=previous&&caption.includes('후보')?previous.label+' · 후보':caption;
     interaction(box,value);
-    if(previous)previous.replaceWith(box);else layer.append(box);
-    bands.set(key,box);
+    if(previous)previous.box.replaceWith(box);else layer.append(box);
+    bands.set(key,{box,label,color,upper,lower,start});
   }
   for(const [zone,label,side] of [[support,'지지 매물대','down'],[resistance,'저항 매물대','up']]){
     if(!zone)continue;const value={zone,label,side};detailButton(label,value);band(value,side==='up'?colors.down:colors.up);
@@ -221,7 +223,8 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
     detailButton(value.label,value);band(value,colors.pending);
   }
   if(provisional){
-    const value={...provisional,label:'진행 봉 · '+(provisional.side==='up'?'상방':'하방')+' 후보',reason:'진행 중인 봉에서 경계를 넘었습니다. 마감 이후 다시 확인합니다.'};
+    const value={...provisional,label:'진행 봉 · '+(provisional.side==='up'?'상방':'하방')+' 후보',
+      chartLabel:'진행 봉 후보',reason:'진행 중인 봉에서 경계를 넘었습니다. 마감 이후 다시 확인합니다.'};
     detailButton(value.label,value);band(value,colors.pending);
   }
   const merged=new Map(summary.events.map(e=>[e.id+':'+e.state+':'+e.at,e]));
@@ -260,11 +263,34 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
         stroke:color,'stroke-dasharray':'2 4','data-auction-invalidation':''}));
       if(current.target){
         const value={...current,zone:current.target,state:null,startAt:frames.at(-1).asOf,
-          label:'조건부 목표 가격 구간',reason:'재시험을 지킨 경우 다음 '+(current.side==='up'?'저항':'지지')+' 가격대입니다.'};
+          label:'조건부 목표 가격 구간',chartLabel:'목표 구간',
+          reason:'재시험을 지킨 경우 다음 '+(current.side==='up'?'저항':'지지')+' 가격대입니다.'};
         detailButton(value.label,value);band(value,color);
       }
     }
   }
+  const captions=svg('g',{'data-auction-captions':'','pointer-events':'none','aria-hidden':'true'});
+  const used=[];
+  for(const {label,color,upper,lower,start} of bands.values()){
+    const font=compact?10:11;
+    const desired=[...label].reduce((width,char)=>width+(char===' '?font*.35:font),0);
+    const textWidth=Math.min(desired,right-start-11);
+    if(textWidth<=0)continue;
+    const middle=(upper+lower)/2;
+    // Keep the longest label near the right edge, where the plot has space after the last candle.
+    let end=right-5;
+    for(const at of used)if(Math.abs(middle-at.middle)<14&&end>at.start&&end-textWidth-7<at.end)end=at.start-4;
+    if(end-textWidth<start+2){
+      if(lower-upper<22)continue;
+      end=right-5;
+    }
+    const line=svg('text',{x:end,y:middle+font*.34,fill:color,'font-size':font,'font-weight':650,
+      'text-anchor':'end','data-auction-zone-label':'','paint-order':'stroke',stroke:'#101a22','stroke-width':3,
+      ...(textWidth<desired?{textLength:textWidth,lengthAdjust:'spacingAndGlyphs'}:{})});
+    line.textContent=label;captions.append(line);
+    used.push({middle,start:end-textWidth-7,end});
+  }
+  plot.insertBefore(captions,marks);
   if(compact)return panel;
   const recent=[...merged.values()].filter(e=>e.state==='confirmed').sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(-8).reverse();
   const history=node('details',null,'auction-history');history.append(node('summary','확인 신호 및 검증'));

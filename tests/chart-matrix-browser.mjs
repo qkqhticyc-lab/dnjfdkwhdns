@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
+import {analyzeStrategy} from '../strategy-core.mjs';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const base=process.env.TEST_SITE_URL||'http://127.0.0.1:5183/preview/';
@@ -28,6 +29,48 @@ const selectPreset=async(page,name,mobile)=>{
 };
 await mkdir('outputs',{recursive:true});
 try{
+  const bars=Array.from({length:63},(_,i)=>{
+    const close=[98.4,99.2,100.1,99.4,98.8,97.9,98][i%7];
+    return {asOf:new Date(Date.UTC(2026,9,3+i)).toISOString().slice(0,10),
+      open:close,close,high:close+.25,low:close-.25,volume:1000};
+  });
+  const guide=analyzeStrategy(bars),entry=guide.frames.at(-9),exit=guide.frames.at(-6);
+  guide.frames.forEach(row=>{row.signals=[];row.trade=null;});
+  entry.signals=['breakoutEntry'];exit.signals=['exit'];
+  guide.events=[
+    {asOf:entry.asOf,key:'breakoutEntry',close:entry.close,reason:'테스트 진입'},
+    {asOf:exit.asOf,key:'exit',close:exit.close,reason:'직전 추적 손절선 98. 목표 도달과 같은 봉이면 체결 순서 미확인.'}
+  ];
+  for(const mobile of [false,true]){
+    const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});
+    try{
+      if(mobile)await page.addInitScript(()=>localStorage.setItem('chart-display-v1',JSON.stringify({selected:'entry'})));
+      await page.route('**/functions/v1/stock-chart?**',route=>route.fulfill({json:{
+        market:'US',symbol:'MSFT',currency:'USD',frame:'daily',liveVersion:2,exchange:'NASDAQ',
+        guide,bars,collectedAt:new Date().toISOString(),frameInfo:{timeframe:'1d',status:'ok'},
+      }}));
+      await page.goto(new URL('charts.html?market=US&symbol=MSFT&exchange=NASDAQ',base).href);
+      const chart=page.locator(firstPlot),picker=page.locator('#chart-display-preset');
+      await chart.waitFor();
+      assert.equal(await picker.inputValue(),'basic');
+      assert.equal(await picker.locator('[value=entry]').count(),0);
+      assert.equal(await chart.locator('[data-entry-marker]').count(),1);
+      const height=()=>chart.evaluate(n=>n.getBoundingClientRect().height);
+      const before=await height();
+      await page.evaluate(()=>scrollTo(0,180));
+      await page.waitForFunction(()=>window.scrollY>50);
+      await page.waitForTimeout(250);
+      assert.equal(await height(),before);
+      await page.locator('#chart-refresh').click();
+      await page.waitForFunction(()=>!document.querySelector('#chart-refresh').disabled);
+      assert.equal(await height(),before);
+      assert.match(await page.locator('.guide-ended-result').textContent(),/종료 수익률 · 봉 가격 기준/);
+      assert.doesNotMatch(await page.locator('#chart-dashboard').textContent(),/체결 순서 미확인/);
+      await selectPreset(page,'auction',mobile);
+      assert.equal(await chart.locator('[data-entry-marker]').count(),1);
+      assert.match((await chart.locator('[data-auction-zone-label]').allTextContents()).join(' / '),/지지 매물대.*저항 매물대/);
+    }finally{await page.close();}
+  }
   for(const [symbol,query,frame] of symbols){
     for(const mobile of [false,true]){
       const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});

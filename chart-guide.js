@@ -26,7 +26,10 @@ const when=(at,frame)=>['1d','1w'].includes(frame.timeframe)?at:new Date(at).toL
 const trendLabel={up:'상승 정렬',down:'하락 정렬',mixed:'혼조',insufficient:'이동평균 준비 중'};
 export function guideView(data,options={}){
  const unit=data.unit||data.currency;
- const price=v=>formatPrice(v,data.currency,{digits:data.digits}),target=v=>data.digits==null?formatTarget(v,data.currency):price(v),reason=s=>formatPriceReason(String(s||'').replaceAll('20봉 고가 대비 낙폭','관찰 시작 시 20봉 고가 대비 낙폭'),data.currency);
+ const price=v=>formatPrice(v,data.currency,{digits:data.digits}),target=v=>data.digits==null?formatTarget(v,data.currency):price(v);
+ const reason=s=>formatPriceReason(String(s||'')
+  .replaceAll('20봉 고가 대비 낙폭','관찰 시작 시 20봉 고가 대비 낙폭')
+  .replace(/(?: · 같은 봉 TP 접촉 시| 목표 도달과 같은 봉이면) 체결 순서 미확인\./g,'').trim(),data.currency);
  let guideFrame=options.frame||prefs.frame;
  if(options.count)prefs.count=options.count;
  const section=el('section',null,'panel chart-guide');section.setAttribute('aria-label','공개 규칙 보조지표');
@@ -157,21 +160,24 @@ export function guideView(data,options={}){
   if(!options.compact){
   function closedDetails(s){
    const host=el('div',null,'guide-ended-detail'),pct=n=>n==null?'미확인':(n>0?'+':'')+num(n)+'%';
-   const rows=[
-    ['진입 기준',when(s.asOf,frame)+' · '+price(s.entry)+' '+unit],
-    ['종료 기준',when(s.exitAt,frame)+' · '+price(s.exitPrice)+' '+unit+(s.exitProvisional?' · 잠정':'')],
-    ['종료 사유',reason(s.exitReason)||'미제공'],
-    ['계산상 종료 수익률',pct(s.exitReturn)],
-    ['종료 후 가격 변화',pct(s.postExitChange)+' · 종료 기준가 → '+when(s.referenceAt,frame)]
-   ];
-   const list=el('dl');
-   for(const [key,value] of rows)list.append(el('dt',key),el('dd',value));
-   host.append(list,el('small','신호 발생·종료 봉 가격 기준. 분할 청산, 비용, 실제 체결은 반영하지 않습니다.','guide-note'));
+   const result=el('div',null,'guide-ended-result'),prices=el('dl',null,'guide-ended-prices');
+   result.append(el('span','종료 수익률 · 봉 가격 기준'),
+    el('strong',pct(s.exitReturn),s.exitReturn>0?'guide-up':s.exitReturn<0?'guide-down':''));
+   for(const [label,value,at] of [['진입가',s.entry,s.asOf],[s.exitProvisional?'종료가 · 잠정':'종료가',s.exitPrice,s.exitAt]]){
+    const cell=el('div'),valueRow=el('dd');
+    valueRow.append(el('strong',price(value)+' '+unit),el('time',when(at,frame)));
+    cell.append(el('dt',label),valueRow);prices.append(cell);
+   }
+   const why=el('p',null,'guide-ended-reason'),follow=el('p',null,'guide-ended-follow');
+   why.append(el('strong','종료 사유'),document.createTextNode(reason(s.exitReason)||'미제공'));
+   follow.append(document.createTextNode('종료 후 가격 변화'),el('strong',pct(s.postExitChange)),
+    el('time','종료가 대비 · '+when(s.referenceAt,frame)+' 기준'));
+   host.append(result,prices,why,follow,el('small','분할 청산·비용·실제 체결 제외','guide-note'));
    return host;
   }
   signalCard.append(el('h3',signal?.status==='active'?'유효한 진입 신호':signal?.status==='closed'?'최근 종료된 신호':'최근 진입 신호'));
   if(signal){
-   if(signal.status==='closed')signalCard.append(el('p',signal.entryLabel+(signal.exitProvisional?' · 잠정 종료':'')),closedDetails(signal));
+   if(signal.status==='closed')signalCard.append(el('p',signal.entryLabel+(signal.exitProvisional?' · 잠정 종료':''),'guide-ended-name'),closedDetails(signal));
    else{
    const state=signal.status==='closed'?(signal.exitProvisional?'종료 신호 잠정':'종료된 신호'):signal.status==='active'?(signal.provisional?'잠정 진입 · 진행 봉':'진입 후 추적 중'):'추적 상태 미확인';
    if(signal.entryType==='oversoldBounce')signalCard.append(el('p','단기 역추세 실험 신호 · 하락 추세가 이어질 수 있습니다. 저점 기준 손절과 8봉 추적 기한을 함께 확인하세요.','guide-notice'));
