@@ -1,6 +1,26 @@
 import test from'node:test';import assert from'node:assert/strict';
 import{analyzeGuide}from'../chart-guide-core.mjs';
 import{wilderRSI,wilderRange}from'../technical-core.mjs';
+import{chartWeekStart,weeklyBars}from'../chart-weekly.mjs';
+
+test('weekly OHLCV follows Monday boundaries and marks unfinished equity and crypto weeks',()=>{
+ const daily=[
+  {date:'2025-12-29',open:100,high:103,low:98,close:102,volume:12},
+  {date:'2026-01-02',open:104,high:106,low:101,close:105,volume:30},
+  {date:'2026-01-05',open:108,high:112,low:106,close:107,volume:null}
+ ];
+ assert.equal(chartWeekStart('2026-01-02'),'2025-12-29');
+ const result=weeklyBars(daily,{today:'2026-01-06'});
+ assert.deepEqual(result[0],{asOf:'2026-01-02',date:'2026-01-02',weekStart:'2025-12-29',
+  open:100,high:106,low:98,close:105,volume:42,provisional:false});
+ assert.equal(result[1].volume,null);
+ assert.equal(result[1].provisional,true);
+ assert.equal(weeklyBars(daily.slice(0,2),{today:'2026-01-02'}).at(-1).provisional,false);
+ assert.equal(weeklyBars(daily.slice(0,2),{today:'2026-01-03',weekends:true}).at(-1).provisional,true);
+ const sunday={...daily[1],date:'2026-01-04',provisional:true};
+ assert.equal(weeklyBars([...daily.slice(0,2),sunday],{today:sunday.date,weekends:true}).at(-1).provisional,true);
+ assert.equal(weeklyBars([...daily.slice(0,2),{...sunday,provisional:false}],{today:'2026-01-05',weekends:true}).at(-1).provisional,false);
+});
 const bars=(count=230)=>Array.from({length:count},(_,i)=>({asOf:new Date(Date.UTC(2025,0,i+1)).toISOString(),open:100+i*.2,high:101+i*.2,low:99+i*.2,close:100+i*.2,volume:100}));
 test('incremental Wilder values match prefix calculations through missing OHLC and directional changes',()=>{
  const rows=bars(250).map((p,i)=>{const close=100+Math.sin(i*.43)*12+i*.05;return{...p,open:close-.5,high:close+2,low:close-2,close};});rows[60].high=null;rows[61].low=null;

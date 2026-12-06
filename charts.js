@@ -12,13 +12,14 @@ import {SHORT_FRAMES} from './intraday-feed.mjs';
 import {chartInstrument,findChartInstruments,isChartInstrumentMarket} from './chart-instruments.mjs';
 import {chartIntradayClient,chartFrameLabels,frameRoutes,seriesTime,shortFrameKeys} from './chart-intraday.js';
 import {auctionComparison} from './chart-auction.js';
+import {weeklyChart} from './chart-weekly.mjs';
 const $=id=>document.getElementById(id),num=(v,d=2)=>v==null?'미제공':Number(v).toLocaleString('ko-KR',{maximumFractionDigits:d});
 const marketLabel=market=>marketLabels[market]||({FUT:'선물',INDEX:'지수',CRYPTO:'암호화폐'})[market];
 export async function initCharts(config,{embedded=false}={}){
  const headers={apikey:config.supabase.publishableKey,Authorization:'Bearer '+config.supabase.edgeAnonKey},query=$('chart-query'),list=$('chart-suggestions'),market=$('chart-market');
  const analysis=embedded?{select(){},refresh(){}}:initChartAnalysis(config),news=initChartNews(config,{onChange:()=>draw()});
  let item={market:'KR',symbol:'005930',name:'삼성전자',currency:'KRW',exchange:'코스피'},data,range='6mo',mode='candle',frame='daily',viewRevision=0,pendingDraw=false,generation=0,controller,busy=false,searchTimer,searchAbort,searchGeneration=0,candidates=[],active=-1;
- const frameRanges={daily:'6mo',fourHour:'1mo',...Object.fromEntries(shortFrameKeys.map(key=>[key,'5d']))};
+ const frameRanges={daily:'6mo',weekly:'2y',fourHour:'1mo',...Object.fromEntries(shortFrameKeys.map(key=>[key,'5d']))};
  const frameLabels=chartFrameLabels,intraday=chartIntradayClient(config.supabase.url,headers);
  let bundle,matrix=false,auctionEnabled=false;
  const shortFrame=()=>Object.hasOwn(SHORT_FRAMES,frame);
@@ -221,16 +222,16 @@ export async function initCharts(config,{embedded=false}={}){
  function plotHeight(host){const viewport=window.visualViewport,limit=(viewport?.height||window.innerHeight)+(viewport?.offsetTop||0),plot=host.querySelector('.guide-plot-scroll svg'),rect=plot?.getBoundingClientRect();if(rect&&(rect.top<0||rect.top>limit))return parseFloat(plot.style.height)||420;const top=rect?.top??($('chart-status').getBoundingClientRect().bottom+8),dock=embedded?80:matchMedia('(max-width:1099px)').matches||document.body.classList.contains('chart-focus')?64:14;return Math.max(220,Math.floor(limit-Math.max(0,top)-dock));}
  function draw(){if(!data)return;if(document.querySelector('.chart-guide[data-interacting]')){pendingDraw=true;return;}pendingDraw=false;const host=$('stock-chart');if(matrix){drawMatrix(host);return;}const focused=document.activeElement,focusKey=focused?.dataset?.guideToggle,frameFocus=focused?.dataset?.guideFrame,structureFocus=focused?.dataset?.structureToggle,details=[...host.querySelectorAll('details')].map(d=>d.open);const view=guideView(data,{frame,range,mode,viewRevision,structure:structureOptions(),auction:auctionOptions(),schedule:isChartInstrumentMarket(item.market)?[]:chartSchedule(item,...scheduleFeeds),newsEvents:isChartInstrumentMarket(item.market)?[]:news.events,onNews:(event,anchor)=>news.open(event,anchor),width:host.clientWidth,height:plotHeight(host),dashboardHost:workspace.dashboardHost,notesHost:workspace.notesHost,settingsHost:workspace.settingsHost,navigationHost:workspace.navigationHost,onInteractionEnd:()=>{if(pendingDraw)draw();},onFrame:changeFrame,allowFifteenMinute:true});host.replaceChildren(view);arrangeControls(view);view.querySelectorAll('details').forEach((d,i)=>d.open=!!details[i]);if(structureFocus)document.querySelector('[data-structure-toggle="'+structureFocus+'"]')?.focus({preventScroll:true});if(frameFocus)view.querySelector('[data-guide-frame="'+frameFocus+'"]')?.focus({preventScroll:true});if(focusKey)document.querySelector('[data-guide-toggle="'+focusKey+'"]')?.focus({preventScroll:true});requestAnimationFrame(()=>{const plot=host.querySelector('.guide-plot-scroll svg');if(plot&&!document.querySelector('.chart-guide[data-interacting]')&&Math.abs(parseFloat(plot.style.height)-plotHeight(host))>3)draw();});}
 
- async function legacyFrame(signal){
+ async function legacyFrame(signal,sourceFrame=frame){
   const url=new URL(config.supabase.url+'/functions/v1/stock-chart');
-  for(const [key,value] of Object.entries({market:item.market,symbol:item.symbol,currency:item.currency,exchange:item.exchange,range,live:'1',frame}))
+  for(const [key,value] of Object.entries({market:item.market,symbol:item.symbol,currency:item.currency,exchange:item.exchange,range,live:'1',frame:sourceFrame}))
    url.searchParams.set(key,value||'');
   const response=await fetch(url,{headers,cache:'no-store',signal});
   if(!response.ok)throw Error('Chart HTTP '+response.status);
   const d=await response.json();
-  if(d.symbol!==item.symbol||d.market!==item.market||d.frame!==frame||d.liveVersion!==2||!Array.isArray(d.bars))throw Error('Chart identity mismatch');
+  if(d.symbol!==item.symbol||d.market!==item.market||d.frame!==sourceFrame||d.liveVersion!==2||!Array.isArray(d.bars))throw Error('Chart identity mismatch');
   if(d.guide?.supportRulesVersion!==1||d.guide?.pyramidRulesVersion!==2||d.guide.frames?.length!==d.bars.length)
-   d.guide=analyzeStrategy(d.bars.map(p=>({...p,asOf:p.asOf||p.date})),{observedIndicators:frame!=='daily'});
+   d.guide=analyzeStrategy(d.bars.map(p=>({...p,asOf:p.asOf||p.date})),{observedIndicators:sourceFrame!=='daily'});
   return d;
  }
  function receivedFrame(incoming){
@@ -258,14 +259,15 @@ export async function initCharts(config,{embedded=false}={}){
   $('chart-status').textContent='가격·거래량을 불러오고 있습니다.';
   try{
    const usesBundle=matrix||shortFrame()||special;
+   const weekly=!matrix&&frame==='weekly',sourceFrame=weekly?'daily':frame;
    let incoming;
    if(usesBundle){
     const next=await intraday.fetchBundle(stock);
     if(g!==generation)return;
-    bundle=next;incoming=intraday.frame(bundle,matrix?'fifteenMinute':frame);
-   }else incoming=await legacyFrame(controller.signal);
+    bundle=next;incoming=intraday.frame(bundle,matrix?'fifteenMinute':sourceFrame);
+   }else incoming=await legacyFrame(controller.signal,sourceFrame);
    if(g!==generation)return;
-   const d=receivedFrame(incoming);data=d;
+   const d=receivedFrame(weekly?weeklyChart(incoming):incoming);data=d;
    if(!special){workspace.updateQuote?.(d.quote);news.update(d);}
    $('chart-status').textContent=d.frameInfo.reason||'';
    showPrice(d);

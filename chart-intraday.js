@@ -2,10 +2,10 @@ import {SHORT_FRAMES,decodeSeries} from './intraday-feed.mjs';
 import {analyzeStrategy} from './strategy-core.mjs';
 import {chartInstrument,isChartInstrumentMarket} from './chart-instruments.mjs';
 
-export const chartFrameLabels={daily:'일봉',fourHour:'4시간봉',
+export const chartFrameLabels={daily:'일봉',weekly:'주봉',fourHour:'4시간봉',
   ...Object.fromEntries(Object.entries(SHORT_FRAMES).map(([key,{label}])=>[key,label]))};
 export const shortFrameKeys=Object.keys(SHORT_FRAMES);
-export const frameRoutes={...Object.fromEntries(Object.entries(SHORT_FRAMES).map(([key,{minutes}])=>[minutes===60?'1h':minutes+'m',key])), '4h':'fourHour'};
+export const frameRoutes={...Object.fromEntries(Object.entries(SHORT_FRAMES).map(([key,{minutes}])=>[minutes===60?'1h':minutes+'m',key])), '4h':'fourHour','1w':'weekly'};
 const kst=at=>new Date(at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false});
 export function seriesTime(data){
   const at=data.frameInfo.sourceThrough,delay=data.quote?.delayMinutes;

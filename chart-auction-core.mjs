@@ -101,7 +101,7 @@ export function auctionTrend(bars,index,directionStart=0){
 }
 
 export function analyzeAuction(input,timeframe){
-  const rule=rules[timeframe]||rules['15m'],bars=[],states=[],events=[],attempts=[],volumeRatios=[],volumes=new Map();
+  const rule=rules[timeframe==='1w'?'1d':timeframe]||rules['15m'],bars=[],states=[],events=[],attempts=[],volumeRatios=[],volumes=new Map();
   let active=[],follow=[],pivots=[],segment=0,trueRanges=[],last=null,provisional=null;
   function record(signal,state,i,reason){
     const {id,type,side,zone,invalidation,target,startedAt,confirmedAt,reasons,counter,confirmDelay}=signal;

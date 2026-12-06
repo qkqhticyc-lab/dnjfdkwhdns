@@ -6,6 +6,7 @@ import{formatPrice,formatTarget,formatPriceReason,displayPrice,priceDistancePct}
 import{chartPriceSummary}from'./chart-price.mjs';
 import{viewWindow,setWindow,zoomWindow,scalePrice,chartPaneLayout,volumeFractionAt,chartHorizontalLayout}from'./chart-viewport.mjs';
 import{SHORT_FRAMES}from'./intraday-feed.mjs';
+import{chartWeekStart}from'./chart-weekly.mjs';
 import{prepareAuction,renderAuction}from'./chart-auction.js';
 import{GUIDE_LINES}from'./chart-guide-core.mjs';
 import{STRATEGY_RULES}from'./strategy-core.mjs';
@@ -20,7 +21,7 @@ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.te
 const viewStates=new Map();
 const storedVolume=()=>{try{const value=localStorage.getItem('chart-volume-fraction-v1'),n=value==null?NaN:Number(value);return Number.isFinite(n)&&n>0&&n<=.5?n:.16;}catch{return .16;}};
 const prefs={volumeFraction:storedVolume(),frame:'daily',count:120,averages:true,signals:true,patterns:true,levels:true,maxRiskPct:8};
-const when=(at,frame)=>frame.timeframe==='1d'?at:new Date(at).toLocaleString('ko-KR',{timeZone:frame.timezone||'UTC',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+const when=(at,frame)=>['1d','1w'].includes(frame.timeframe)?at:new Date(at).toLocaleString('ko-KR',{timeZone:frame.timezone||'UTC',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const trendLabel={up:'상승 정렬',down:'하락 정렬',mixed:'혼조',insufficient:'이동평균 준비 중'};
 export function guideView(data,options={}){
  const price=v=>formatPrice(v,data.currency,{digits:data.digits}),target=v=>data.digits==null?formatTarget(v,data.currency):price(v),reason=s=>formatPriceReason(String(s||'').replaceAll('20봉 고가 대비 낙폭','관찰 시작 시 20봉 고가 대비 낙폭'),data.currency);
@@ -34,7 +35,7 @@ export function guideView(data,options={}){
  if(!options.compact){
   tabs.setAttribute('role','group');tabs.setAttribute('aria-label','차트 시간봉');
   const timeframes=[...(options.allowFifteenMinute?Object.entries(SHORT_FRAMES).map(([key,{label,minutes}])=>[key,label,minutes===60?'1h':minutes+'m']):[]),
-   ['fourHour','4시간봉','4h'],['daily','일봉','1D']];
+   ['fourHour','4시간봉','4h'],['daily','일봉','1D'],['weekly','주봉','1w']];
   for(const [key,label,short] of timeframes){
    const button=el('button',short);button.type='button';button.dataset.guideFrame=key;
    button.setAttribute('aria-label',label);button.title=label;
@@ -82,7 +83,8 @@ export function guideView(data,options={}){
    content.append(el('p',frame?.reason||'이 주기의 보조지표 자료가 없습니다. 분석 다시 불러오기로 확인해 주세요.','guide-notice'));return;
   }
   const eventLabel=(key,at)=>key==='pyramid'?'피라미딩 '+(guide.events.find(e=>e.key===key&&e.asOf===at)?.count||1)+'차':ENTRY_KEYS.includes(key)?entryTrigger(guide.frames,guide.frames.findIndex(p=>p.asOf===at),key).label:GUIDE_RULES.find(r=>r.key===key)?.label;
-  const intraday=frame.timeframe!=='1d',frameLabel=SHORT_FRAMES[guideFrame]?.label||(intraday?'4시간봉':'일봉');
+  const weekly=frame.timeframe==='1w',intraday=!weekly&&frame.timeframe!=='1d';
+  const frameLabel=SHORT_FRAMES[guideFrame]?.label||(weekly?'주봉':intraday?'4시간봉':'일봉');
   let frames=guide.frames.slice(-Math.min(prefs.count,500));
   if(options.range==='5d'){
    const format=new Intl.DateTimeFormat('sv-SE',{timeZone:frame.timezone||'UTC'});
@@ -118,7 +120,7 @@ export function guideView(data,options={}){
    signalCard.append(el('span',state,'guide-entry-state'));const cells=el('div',null,'guide-entry-grid');
    const quote=chartPriceSummary(data),useQuote=view.follow&&quote?.source==='quote'&&Number.isFinite(Date.parse(quote.priceDate))&&Date.parse(quote.priceDate)>=Date.parse(signal.referenceAt),referencePrice=useQuote?quote.price:signal.referencePrice,referenceAt=useQuote?quote.priceDate:signal.referenceAt;
    for(const[key,label,value,note]of[
-    ['date',signal.entryLabel+' 신호',when(signal.asOf,frame),intraday?frameLabel+' · 현지 시간':'일봉'],
+    ['date',signal.entryLabel+' 신호',when(signal.asOf,frame),frameLabel+(intraday?' · 현지 시간':'')],
     ['price','신호 기준 진입가',signal.entry,signal.provisional?'진행 봉 가격 · 마감 전 변경 가능':'신호 발생 봉의 종가'],
     ['tp1','TP1',signal.tp1,signal.tp1Hit?'신호 이후 고가 도달 확인':'신호 당시 고정 · 1.5R'],
     ['tp2','TP2',signal.tp2,signal.tp2Hit?'신호 이후 고가 도달 확인':'신호 당시 고정 · 2.5R'],
@@ -218,7 +220,7 @@ export function guideView(data,options={}){
     for(const offset of(highlight?[22,42,62,82,-20,-40,-60,-80]:[-12,-30,-48,-66,22,40,58,76])){const yy=anchor+offset,box={left:tx-width/2,right:tx+width/2,top:yy-11,bottom:yy+3};if(yy<16||yy>bottom-5||occupied.some(b=>box.left<b.right+5&&box.right>b.left-5&&box.top<b.bottom+3&&box.bottom>b.top-3))continue;occupied.push(box);group.append(svg('line',{x1:xx,x2:tx,y1:anchor,y2:yy,stroke:color,opacity:.5}),...(highlight?[svg('rect',{x:box.left-4,y:box.top-2,width:width+8,height:18,rx:4,fill:'#10252d',stroke:color,'stroke-width':.7})]:[]),svg('text',{x:tx,y:yy,fill:color,'font-size':highlight?11:10,'font-weight':highlight?700:400,'text-anchor':'middle','paint-order':'stroke',stroke:'#101a22','stroke-width':3},text));break;}pricePane.append(group);
    }
   }
-  if(options.onNews&&options.newsEvents?.length){const dates=new Map();frames.forEach((p,i)=>dates.set(newsDateForBar(p,data.market),i));const news=options.newsEvents.filter(e=>dates.has(e.date)).slice(-24);news.forEach((event,n)=>{const i=dates.get(event.date),xx=Math.max(left+18,Math.min(right-18,x(i))),yy=bottom-12-(n%3)*23,group=svg('g',{'data-chart-news':event.date,tabindex:0,role:'button','aria-label':event.date+' · '+(event.percent>0?'+':'')+num(event.percent,2)+'% · 관련 뉴스 보기'});group.append(svg('rect',{x:xx-16,y:yy-14,width:32,height:23,rx:4,fill:'#244455',stroke:event.percent>=0?'#ef8790':'#8bb6f4','stroke-width':1}),svg('text',{x:xx,y:yy+1,'text-anchor':'middle','font-size':10,fill:'#eaf4f8','pointer-events':'none'},'뉴스'),svg('title',{},event.date+' · 전일 종가 대비 '+(event.percent>0?'+':'')+num(event.percent,2)+'%'+(event.provisional?' · 진행 중':'')));group.onpointerdown=e=>e.stopPropagation();group.onclick=e=>{e.stopPropagation();options.onNews(event,group);};group.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();options.onNews(event,group);}};plot.append(group);});}
+  if(options.onNews&&options.newsEvents?.length){const dates=new Map();const newsKey=date=>weekly?chartWeekStart(date):date;frames.forEach((p,i)=>dates.set(newsKey(newsDateForBar(p,data.market)),i));const news=options.newsEvents.filter(e=>dates.has(newsKey(e.date))).slice(-24);news.forEach((event,n)=>{const i=dates.get(newsKey(event.date)),xx=Math.max(left+18,Math.min(right-18,x(i))),yy=bottom-12-(n%3)*23,group=svg('g',{'data-chart-news':event.date,tabindex:0,role:'button','aria-label':event.date+' · '+(event.percent>0?'+':'')+num(event.percent,2)+'% · 관련 뉴스 보기'});group.append(svg('rect',{x:xx-16,y:yy-14,width:32,height:23,rx:4,fill:'#244455',stroke:event.percent>=0?'#ef8790':'#8bb6f4','stroke-width':1}),svg('text',{x:xx,y:yy+1,'text-anchor':'middle','font-size':10,fill:'#eaf4f8','pointer-events':'none'},'뉴스'),svg('title',{},event.date+' · 전일 종가 대비 '+(event.percent>0?'+':'')+num(event.percent,2)+'%'+(event.provisional?' · 진행 중':'')));group.onpointerdown=e=>e.stopPropagation();group.onclick=e=>{e.stopPropagation();options.onNews(event,group);};group.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();options.onNews(event,group);}};plot.append(group);});}
   const divider=svg('g',{'data-volume-divider':'',tabindex:0,role:'separator','aria-orientation':'horizontal','aria-label':'가격과 거래량 영역 크기 조절. 위아래 드래그 또는 방향키, Home으로 기본 크기.','aria-valuemin':1,'aria-valuemax':50,'aria-valuenow':Math.round(pane.volumeFraction*100)});divider.style.cursor='ns-resize';divider.append(svg('rect',{x:left,y:pane.separator-14,width:right-left,height:28,fill:'transparent'}),svg('line',{x1:left,x2:right,y1:pane.separator,y2:pane.separator,stroke:'#3b5969','stroke-width':1}),svg('rect',{x:(left+right)/2-25,y:pane.separator-2,width:50,height:4,rx:2,fill:'#7395a9'}));divider.onkeydown=e=>{if(!['ArrowUp','ArrowDown','Home'].includes(e.key))return;e.preventDefault();e.stopPropagation();prefs.volumeFraction=e.key==='Home'?.16:volumeFractionAt(height,pane.separator+(e.key==='ArrowUp'?-12:12));saveVolume();redraw();};divider.ondblclick=e=>{e.preventDefault();e.stopPropagation();prefs.volumeFraction=.16;saveVolume();redraw();};plot.append(divider);
   const cursor=svg('line',{'data-chart-cursor':'',x1:x(frames.length-1),x2:x(frames.length-1),y1:top,y2:volBottom,stroke:'#b2c4cf','stroke-width':1,'stroke-dasharray':'2 4','pointer-events':'none',visibility:'hidden','aria-hidden':'true'});plot.append(cursor);
   const crosshair=priceCrosshair(plot,{left,right,top,bottom,min,max,format:price,interactive:false,labelWidth:width-right-2});

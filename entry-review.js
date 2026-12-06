@@ -40,7 +40,7 @@ export function entryReviewCard(frames, {currency, timeframe = '1d', stale = fal
   }
   const history = review.history, grid = element('div', null, 'entry-review-risk-grid');
   const usable = review.status !== 'unavailable' && history.status === 'available';
-  const period = ({'4h':'4시간봉','15m':'15분봉','1d':'일봉'})[timeframe]+' 10개';
+  const period = ({'5m':'5분봉','15m':'15분봉','30m':'30분봉','60m':'1시간봉','4h':'4시간봉','1d':'일봉','1w':'주봉'})[timeframe]+' 10개';
   if (usable) {
    card.append(element('h4', historical ? '이 시점과 비슷했던 구간의 손실 빈도' : '지금과 비슷했던 구간의 손실 빈도'));
    for (const [key, label, rate, count] of [

@@ -9,7 +9,7 @@ const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000
 const title=e=>typeText[e.type]||(e.side==='up'?'상방 돌파':'하방 이탈');
 const timeFrames=[['5m','5분'],['15m','15분'],['30m','30분'],['60m','1시간'],['4h','4시간'],['1d','일봉']];
 const ranks=new Map(timeFrames.map(([key],index)=>[key,index]));
-const labels=new Map(timeFrames);
+const labels=new Map([...timeFrames,['1w','주봉']]);
 const ratio=(numerator,denominator)=>denominator?
   (100*numerator/denominator).toFixed(1)+'% ('+numerator+'/'+denominator+')':'표본 없음';
 const models=new WeakMap();
