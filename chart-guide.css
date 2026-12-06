@@ -39,3 +39,9 @@
 .chart-structure-dialog dl{margin:14px 0 0;display:grid;grid-template-columns:minmax(87px,auto) 1fr;gap:9px 12px}
 .chart-structure-dialog dt{font-weight:650;font-size:.8rem}
 .chart-structure-dialog dd{margin:0;min-width:0}
+.guide-plot-scroll>.guide-tabs{padding:7px 12px 2px;align-items:center;gap:4px}
+.guide-plot-scroll>.guide-tabs button{background:#192733;color:#c8d6de;border:1px solid #314451;border-radius:5px;min-width:32px;padding:0 5px;min-height:25px;font:600 11px/1 system-ui,sans-serif;touch-action:manipulation}
+.guide-plot-scroll>.guide-tabs button:hover{background:#243a47}
+.guide-plot-scroll>.guide-tabs button[aria-pressed=true]{background:#257562;color:#fff;border-color:#529982}
+.guide-plot-scroll>.guide-tabs button:focus-visible{outline:2px solid #8cdbc2;outline-offset:1px}
+@media(max-width:760px){.guide-plot-scroll>.guide-tabs{padding-inline:9px}.guide-plot-scroll>.guide-tabs button{min-height:30px;min-width:34px}}

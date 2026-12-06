@@ -20,3 +20,17 @@ export const CHART_INSTRUMENT_GROUPS=[
 const catalog=new Map(CHART_INSTRUMENT_GROUPS.flatMap(group=>group.items.map(item=>[item.market+':'+item.symbol,item])));
 export const chartInstrument=(market,symbol)=>catalog.get(market+':'+symbol);
 export const isChartInstrumentMarket=market=>['FUT','INDEX','CRYPTO'].includes(market);
+
+const aliases={
+  'YM=F':['YM','Dow','Dow Jones'], 'NQ=F':['NQ','Nasdaq','Nasdaq 100'],
+  'ES=F':['ES','SP500','S&P 500'], '^VIX':['VIX','변동성지수'],
+  'GC=F':['GC','Gold','골드'], 'SI=F':['SI','Silver','실버'], 'HG=F':['HG','Copper','코퍼'],
+  'BTC-USD':['BTC','Bitcoin'], 'ETH-USD':['ETH','Ethereum'], 'SOL-USD':['SOL','Solana']
+};
+const searchKey=value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+export function findChartInstruments(query){
+  const key=searchKey(query);
+  if(!key)return [];
+  return [...catalog.values()].filter(item=>[item.name,item.symbol,...aliases[item.symbol]]
+    .some(value=>searchKey(value).includes(key)));
+}

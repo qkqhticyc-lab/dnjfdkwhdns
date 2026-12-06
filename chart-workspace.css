@@ -93,8 +93,7 @@ body.chart-embedded #chart-refresh{margin-left:auto;width:32px;height:32px;paddi
 .chart-matrix-card .chart-guide{padding:0;border:0;margin:0;min-width:0}
 .chart-center .chart-controls{flex-wrap:wrap}
 .chart-center .chart-controls>.guide-controls{min-width:0;max-width:100%;flex-wrap:wrap;flex-shrink:1}
-.guide-controls .guide-tabs{min-width:0;max-width:100%;flex-wrap:wrap}
-#chart-matrix-toggle,#chart-market-menu{white-space:nowrap}
+#chart-matrix-toggle{white-space:nowrap}
 #chart-auction-toggle{white-space:nowrap}
 #chart-series-time{margin:3px 0 7px;font-size:11px;color:#536d62}
 .chart-auction{padding:12px;margin:8px 0;background:#f1f7f3;border:1px solid #d5e3da;border-radius:9px;font-size:12px}
@@ -115,14 +114,6 @@ body.chart-embedded #chart-refresh{margin-left:auto;width:32px;height:32px;paddi
 .auction-comparison table{border-collapse:collapse;width:100%;white-space:nowrap}
 .auction-comparison th,.auction-comparison td{text-align:left;padding:5px 8px;border-bottom:1px solid #d5e3da}
 body.chart-focus:has(.chart-matrix) .chart-center.stock-chart-panel{overflow:auto}
-.guide-frame-short{display:none}
-.chart-market-instruments{margin:20px 0 0}
-.chart-market-instruments h2{font-size:15px;margin:0 0 10px}
-.chart-market-groups{display:grid;gap:10px}
-.chart-market-groups h3{font-size:12px;margin:0 0 6px;color:#567064}
-.chart-market-groups section>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
-.chart-market-groups button{padding:8px 9px;text-align:left;font-size:12px;min-height:42px}
-.chart-market-groups small{display:block;margin-top:2px;color:#567064;font-size:10px}
 .chart-tool-menu{position:relative;flex:none}
 .chart-tool-menu[hidden]{display:none}
 .chart-tool-menu>summary{display:grid;place-items:center;cursor:pointer;width:30px;height:32px;background:#fff;border:1px solid #dbe5dd;border-radius:6px;font-size:20px;list-style:none}
@@ -132,10 +123,6 @@ body.chart-focus:has(.chart-matrix) .chart-center.stock-chart-panel{overflow:aut
 @media(max-width:760px){
  .chart-center .chart-controls:has(.chart-tool-menu){flex-wrap:nowrap;gap:4px;margin:6px 8px}
  .chart-center .chart-controls>.guide-controls{flex:0 1 auto;flex-wrap:nowrap;gap:4px;margin:0}
- .chart-center .guide-controls .guide-tabs{flex-wrap:nowrap;gap:3px}
- .chart-center .guide-tabs button{padding:0 5px;height:32px;white-space:nowrap;font-size:11px;touch-action:manipulation}
- .chart-center .guide-frame-full{display:none}
- .chart-center .guide-frame-short{display:inline}
  .chart-center .chart-controls .guide-drawing-tools>summary{width:28px;height:32px}
  .chart-center #chart-expand,.chart-center #chart-refresh{width:28px;height:32px}
  .chart-center:has(.chart-matrix) .chart-tool-actions>#chart-range-select{display:none}
@@ -147,8 +134,6 @@ body.chart-focus:has(.chart-matrix) .chart-center.stock-chart-panel{overflow:aut
  .chart-center .chart-matrix .guide-chart-readout .guide-legend{display:none}
 }
 @media(max-width:350px){
- .chart-center .guide-tabs button{padding-inline:4px;font-size:10px}
  .chart-center .chart-controls:has(.chart-tool-menu){gap:3px;margin-inline:5px}
- .chart-center .guide-controls .guide-tabs{gap:2px}
  .chart-center .chart-controls .guide-drawing-tools>summary,.chart-center #chart-expand,.chart-center #chart-refresh,.chart-tool-menu>summary{width:26px}
 }

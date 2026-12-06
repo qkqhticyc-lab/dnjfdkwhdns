@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {analyzeAuction,auctionAt,auctionMetrics} from '../chart-auction-core.mjs';
 import {aggregateIntradaySeries,chartSeriesSymbols,parseIntradaySource,parseKrxFiveMinute,decodeSeries,NQ_CHART} from '../intraday-feed.mjs';
-import {chartInstrument} from '../chart-instruments.mjs';
+import {chartInstrument,findChartInstruments} from '../chart-instruments.mjs';
 
 const fixture=()=>[
   ...Array.from({length:42},(_,i)=>[98.4,99.2,100.1,99.4,98.8,97.9,98][i%7]),
@@ -93,4 +93,9 @@ test('KRX 15:30 closing auction aggregates with actual regular-session trades an
   const last=decodeSeries(aggregateIntradaySeries(source,30)).at(-1);
   assert.equal(last.end,'2026-12-04T06:30:00.000Z');
   assert.deepEqual([last.open,last.high,last.low,last.close,last.volume,last.closingAuction],[105,106,101,101,700,true]);
+});
+test('market instruments match Korean names, common abbreviations and punctuation in their tickers',()=>{
+  for(const [query,symbol] of [['나스닥','NQ=F'],['S&P500','ES=F'],['^VIX','^VIX'],['실버','SI=F'],['BTC-USD','BTC-USD'],['솔라나','SOL-USD']])
+    assert.deepEqual(findChartInstruments(query).map(item=>item.symbol),[symbol]);
+  for(const query of ['삼성전자','SPY','!',''])assert.deepEqual(findChartInstruments(query),[]);
 });
