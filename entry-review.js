@@ -8,7 +8,7 @@ const element = (tag, text, className) => {
   return node;
 };
 
-export function entryReviewCard(frames, {currency, timeframe = '1d', stale = false, historical = false, maxRiskPct = 8, quotePrice = null, schedule = []} = {}) {
+export function entryReviewCard(frames, {currency, unit = currency, timeframe = '1d', stale = false, historical = false, maxRiskPct = 8, quotePrice = null, schedule = []} = {}) {
   const review = buildEntryReview(frames, {stale, historical, maxRiskPct, quotePrice});
   const card = element('section', null, 'guide-entry-review');
   card.dataset.reviewStatus = review.status;
@@ -16,12 +16,12 @@ export function entryReviewCard(frames, {currency, timeframe = '1d', stale = fal
   card.append(element('h3', historical ? '이 시점의 진입 검토' : '지금 진입한다면?'));
   card.append(element('strong', review.label, 'entry-review-verdict'));
   const low = formatTarget(review.low, currency), high = formatTarget(review.high, currency);
-  card.append(element('div', review.low == null ? '진입 가격 제시 보류' : (low === high ? low : low + ' ~ ' + high) + ' ' + currency, 'entry-review-price'));
+  card.append(element('div', review.low == null ? '진입 가격 제시 보류' : (low === high ? low : low + ' ~ ' + high) + ' ' + unit, 'entry-review-price'));
   card.append(element('p', review.condition, 'guide-note'));
   const reasons = element('ul', null, 'entry-review-reasons');
   for (const reason of review.reasons.slice(0, 3)) reasons.append(element('li', formatPriceReason(reason, currency)));
   card.append(reasons);
-  card.append(element('p', '분석 기준가 ' + formatTarget(review.basis, currency) + ' ' + currency + ' · ' + (review.asOf || '시각 미제공')
+  card.append(element('p', '분석 기준가 ' + formatTarget(review.basis, currency) + ' ' + unit + ' · ' + (review.asOf || '시각 미제공')
     + (review.provisional ? ' · 진행 봉 잠정' : ' · 마감봉') + ' · 실제 체결가 아님', 'guide-note'));
   if(schedule.length){
     const section=element('section',null,'chart-upcoming'),list=element('ul');

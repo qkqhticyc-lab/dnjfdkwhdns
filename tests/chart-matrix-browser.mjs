@@ -37,6 +37,7 @@ try{
         await page.locator(firstPlot).waitFor({timeout:24000});
         const instruments=['NQ=F','BTC'].includes(symbol);
         assert.match(await page.locator('#chart-latest-price').textContent(),instruments&&symbol==='NQ=F'?/pt/:/USD|KRW/);
+        if(symbol==='NQ=F')assert.match(await page.locator('.guide-entry-review').textContent(),/분석 기준가 [\d,.]+ pt/);
         const averages=await page.locator(firstPlot+' [data-guide-line]').evaluateAll(nodes=>nodes.map(n=>n.dataset.guideLine));
         assert.ok(averages.includes('ema21')&&averages.includes('ema55'));
         assert.ok(!averages.includes('ema8'));

@@ -25,6 +25,7 @@ const prefs={volumeFraction:storedVolume(),rsiFraction:storedRSI(),frame:'daily'
 const when=(at,frame)=>['1d','1w'].includes(frame.timeframe)?at:new Date(at).toLocaleString('ko-KR',{timeZone:frame.timezone||'UTC',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const trendLabel={up:'상승 정렬',down:'하락 정렬',mixed:'혼조',insufficient:'이동평균 준비 중'};
 export function guideView(data,options={}){
+ const unit=data.unit||data.currency;
  const price=v=>formatPrice(v,data.currency,{digits:data.digits}),target=v=>data.digits==null?formatTarget(v,data.currency):price(v),reason=s=>formatPriceReason(String(s||'').replaceAll('20봉 고가 대비 낙폭','관찰 시작 시 20봉 고가 대비 낙폭'),data.currency);
  let guideFrame=options.frame||prefs.frame;
  if(options.count)prefs.count=options.count;
@@ -143,15 +144,15 @@ export function guideView(data,options={}){
   content.append(el('p',frame.sessionNote||'진행 봉 포함 · 30초마다 조회','guide-note'));
   if(frame.sourceThrough)content.append(el('p',(intraday?'분봉 기준 ':'가격·일봉 조회 기준 ')+new Date(frame.sourceThrough).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST · 제공처 지연 가능','guide-note'));
   const candidate=options.compact?null:reboundCandidate(guide.frames.slice(0,window.end)),support=frames.at(-1).supportBounce;
-  if(candidate){const note=el('div',null,'guide-bounce guide-notice');note.dataset.reboundCandidate='true';note.append(el('strong','지지 반등 후보 · '+candidate.pattern),el('p','지지 관찰 '+price(candidate.lower)+' ~ '+price(candidate.upper)+' '+data.currency+' · 무효 기준 '+price(support.floor)),el('p',candidate.checks.filter(c=>c.met).map(c=>c.label).join(' · ')),el('p',candidate.blocked.join(' · ')),el('p','가격이 싸다는 이유로 매수하지 않습니다. 회복 조건 확인 전이며 승률 검증 중입니다.'));content.append(note);}
+  if(candidate){const note=el('div',null,'guide-bounce guide-notice');note.dataset.reboundCandidate='true';note.append(el('strong','지지 반등 후보 · '+candidate.pattern),el('p','지지 관찰 '+price(candidate.lower)+' ~ '+price(candidate.upper)+' '+unit+' · 무효 기준 '+price(support.floor)),el('p',candidate.checks.filter(c=>c.met).map(c=>c.label).join(' · ')),el('p',candidate.blocked.join(' · ')),el('p','가격이 싸다는 이유로 매수하지 않습니다. 회복 조건 확인 전이며 승률 검증 중입니다.'));content.append(note);}
   else if(support?.state==='invalidated')content.append(el('p','지지 하단 종가 이탈로 반등 후보가 무효화됐습니다.','guide-notice'));
   if(intraday&&guide.indicatorBasis==='observed-bars')content.append(el('p','중간 누락이 있어 이평선은 수신한 유효봉으로 계산합니다. 누락 구간의 거래 추적은 초기화하며 이후 20봉은 신규 진입을 보류합니다.'+(guide.gapGuardRemaining?' 현재 '+guide.gapGuardRemaining+'봉 더 확인 대기.':''),'guide-note'));
   const plan=options.compact?null:buildTradePlan(guide.frames.slice(0,window.end),{maxRiskPct:prefs.maxRiskPct});
-  if(options.dashboardHost)content.append(entryReviewCard(guide.frames.slice(0,window.end),{currency:data.currency,timeframe:frame.timeframe,stale:frame.status==='stale'||data.status==='stale'||data.quote?.status==='stale',historical:!view.follow,maxRiskPct:prefs.maxRiskPct,quotePrice:data.quote?.price,schedule:options.schedule}));
+  if(options.dashboardHost)content.append(entryReviewCard(guide.frames.slice(0,window.end),{currency:data.currency,unit,timeframe:frame.timeframe,stale:frame.status==='stale'||data.status==='stale'||data.quote?.status==='stale',historical:!view.follow,maxRiskPct:prefs.maxRiskPct,quotePrice:data.quote?.price,schedule:options.schedule}));
   const records=options.compact?[]:entryRecords(guide,frames.at(-1).asOf);
   const signal=options.compact?entrySnapshot(guide,frames.at(-1).asOf):
    records.find(s=>s.status==='active')||records[0];
-  const signalCard=el('div',null,'guide-entry'),unit=data.unit||data.currency;
+  const signalCard=el('div',null,'guide-entry');
   signalCard.dataset.entryStatus=signal?.status||'none';signalCard.dataset.entryType=signal?.entryType||'none';
   if(!options.compact){
   function closedDetails(s){
@@ -200,7 +201,7 @@ export function guideView(data,options={}){
   }
   if(signal?.status==='active'){
    const add=guide.events.filter(e=>e.key==='pyramid'&&e.entryAt===signal.asOf&&(e.patternType||null)===signal.patternType&&e.asOf<=signal.referenceAt).at(-1),age=add?window.end-1-guide.frames.findIndex(f=>f.asOf===add.asOf):Infinity;
-   if(add?.add&&age<=3){const a=add.add,card=el('div',null,'guide-pyramid guide-notice'),ended=signal.referencePrice<=a.stop||signal.referencePrice>a.price+frames.at(-1).atr;card.dataset.pyramidReview=ended?'expired':'candidate';card.append(el('strong','피라미딩 '+a.count+'차 후보 · 검증 중'+(age?' · '+age+'봉 전':'')),el('p','추가 후보 '+price(a.price)+' '+data.currency+' · 관리 손절 '+price(a.stop)),el('p',a.type+' · 신호 진입 대비 '+num(a.gainR,2)+'R · 거래량 '+num(a.volumeRatio,2)+'배'),el('p',ended?'가격 이격 또는 관리선 이탈로 추가 조건을 다시 확인해야 합니다.':'수익 중인 신호의 추가 진입 후보입니다. 최초 수량 1 대비 '+a.units+' 가정의 총 계획손실 '+num(a.plannedRiskR,2)+'R.'),el('small','실제 보유·평단·체결을 확인하지 않습니다. 물린 포지션의 추가 매수 근거로 사용하지 않습니다.'));content.append(card);}
+   if(add?.add&&age<=3){const a=add.add,card=el('div',null,'guide-pyramid guide-notice'),ended=signal.referencePrice<=a.stop||signal.referencePrice>a.price+frames.at(-1).atr;card.dataset.pyramidReview=ended?'expired':'candidate';card.append(el('strong','피라미딩 '+a.count+'차 후보 · 검증 중'+(age?' · '+age+'봉 전':'')),el('p','추가 후보 '+price(a.price)+' '+unit+' · 관리 손절 '+price(a.stop)),el('p',a.type+' · 신호 진입 대비 '+num(a.gainR,2)+'R · 거래량 '+num(a.volumeRatio,2)+'배'),el('p',ended?'가격 이격 또는 관리선 이탈로 추가 조건을 다시 확인해야 합니다.':'수익 중인 신호의 추가 진입 후보입니다. 최초 수량 1 대비 '+a.units+' 가정의 총 계획손실 '+num(a.plannedRiskR,2)+'R.'),el('small','실제 보유·평단·체결을 확인하지 않습니다. 물린 포지션의 추가 매수 근거로 사용하지 않습니다.'));content.append(card);}
   }
 
   const explanation=el('div',null,'guide-explanation'),recent=signal?guide.events.find(e=>signal.status==='closed'?e.asOf===signal.exitAt&&['exit','patternExit'].includes(e.key)&&(signal.patternType?e.patternType===signal.patternType:!e.patternType):e.asOf===signal.asOf&&e.key===signal.kind):null;
