@@ -31,8 +31,8 @@ export function structureControls(onChange){
   return tools;
 }
 
-export function chartStructureAt(frames,through,metadata){
-  if(!Object.values(options).some(Boolean))return null;
+export function chartStructureAt(frames,through,metadata,layers=options){
+  if(!Object.keys(labels).some(key=>layers[key]))return null;
   let cache=memo.get(frames);
   if(!cache||cache.metadata!==metadata){cache={metadata,models:new Map()};memo.set(frames,cache);}
   if(!cache.models.has(through)){
@@ -42,8 +42,8 @@ export function chartStructureAt(frames,through,metadata){
   return cache.models.get(through);
 }
 
-export const showStructureCrossings=()=>options.horizontal&&(options.auto||options.channels);
-export const showStructureZones=()=>options.zones;
+export const showStructureCrossings=(layers=options)=>layers.horizontal&&(layers.auto||layers.channels);
+export const showStructureZones=(layers=options)=>layers.zones;
 
 function displayedZone(zone,currency){
   const tick=price=>currency==='KRW'?krTick(price):currency==='JPY'?1:currency==='USD'&&price<1?.0001:.01;
@@ -86,7 +86,7 @@ function showZone(zone,{format,model,reference,referenceLabel,when,trigger,curre
 }
 
 export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right,top,bottom,
-  format,when,currency,metadata,reference,referenceLabel,historical}){
+  format,when,currency,metadata,reference,referenceLabel,historical,layers=options,unit=currency}){
   const host=el('section',null,'chart-structure-summary');
   host.setAttribute('aria-label','자동 작도와 핵심 타점');
   if(!model)return host;
@@ -128,7 +128,7 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
       }
     }
   };
-  if(options.auto){
+  if(layers.auto){
     for(const line of model.trendLines)showLine(line,line.direction==='up'?'#74d7bf':'#edac9d','none');
     for(const pivot of [...model.pivots.confirmed.slice(-18),...model.pivots.pending]){
       if(pivot.index<window.start||pivot.index>=window.end)continue;
@@ -140,7 +140,7 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
     }
     host.append(el('p','피벗은 오른쪽 3개 봉이 마감된 뒤 확정합니다. 빈 원은 후보입니다.'));
   }
-  if(options.channels){
+  if(layers.channels){
     for(const channel of model.channels)for(const line of channel.lines){
       const color=channel.direction==='up'?'#66c7ae':'#ea9e94';
       showLine({...line,label:channel.horizon+' '+line.label},color,line.kind.endsWith('Extension')?'2 6':line.kind==='center'?'5 5':'none');
@@ -158,12 +158,12 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
       if(kind==='fibonacci')layer.append(svg('text',{x:right-5,y:yy-3,fill:color,'font-size':10,'text-anchor':'end'},level.label.replace('피보나치 ','')));
     }
   };
-  if(options.horizontal)horizontal(model.horizontal,'#b2cdd9','horizontal','5 5');
-  if(options.fibonacci){
+  if(layers.horizontal)horizontal(model.horizontal,'#b2cdd9','horizontal','5 5');
+  if(layers.fibonacci){
     horizontal(model.fibonacci?.levels||[],'#cabcff','fibonacci','2 5');
     if(model.fibonacci)host.append(el('p','피보나치 '+trends[model.fibonacci.direction]+' 파동 · '+when(model.fibonacci.a.at)+' ~ '+when(model.fibonacci.b.at)));
   }
-  if(options.zones){
+  if(layers.zones){
     const row=el('div',null,'chart-structure-zones'),buttons=svg('g',{'data-structure-zone-buttons':''});
     const markerSlots=[];
     for(const [index,raw] of model.zones.entries()){
@@ -171,7 +171,7 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
       const color=colors[zone.role],label=(index+1)+' '+zone.label;
       const button=el('button',label+' · '+format(zone.lower)+' ~ '+format(zone.upper));
       button.type='button';button.dataset.structureZone=zone.role;
-      const open=()=>showZone(zone,{format,model,reference,referenceLabel,when,trigger:button,currency});
+      const open=()=>showZone(zone,{format,model,reference,referenceLabel,when,trigger:button,currency:unit});
       button.onclick=open;row.append(button);
       const xx=Math.max(left,fx(Math.max(last-14,model.adjustments[0]?.index||0)));
       layer.append(svg('rect',{x:xx,y:y(zone.upper),width:Math.max(0,right-xx),
@@ -192,7 +192,7 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
     if(row.childElementCount)host.append(row);
     else host.append(el('p','독립 근거가 겹치는 핵심 가격대가 없습니다.'));
   }
-  if(showStructureCrossings()){
+  if(showStructureCrossings(layers)){
     for(const hit of model.crossings){
       const xx=fx(hit.index),yy=y(hit.price);
       if(xx<=xEnd-5&&yy>=top+5&&yy<=bottom-5){
@@ -200,7 +200,7 @@ export function renderChartStructure(model,{x,y,plot,pricePane,window,left,right
           transform:`rotate(45 ${xx} ${yy})`,'data-structure-crossing':''});
         mark.append(svg('title',{},hit.after+'봉 뒤 기하 교차 · '+hit.line+' × '+hit.level+' '+format(hit.price)));layer.append(mark);
       }
-      host.append(el('p','기하 교차 · 기준 시점에서 약 '+hit.after+'봉 뒤 · '+hit.line+' × '+hit.level+' '+format(hit.price)+' '+currency));
+      host.append(el('p','기하 교차 · 기준 시점에서 약 '+hit.after+'봉 뒤 · '+hit.line+' × '+hit.level+' '+format(hit.price)+' '+unit));
     }
   }
   return host;

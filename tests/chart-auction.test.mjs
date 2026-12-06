@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {analyzeAuction,auctionAt,auctionMetrics} from '../chart-auction-core.mjs';
+import {analyzeAuction,auctionAt,auctionMetrics,auctionOutcomes} from '../chart-auction-core.mjs';
 import {aggregateIntradaySeries,chartSeriesSymbols,parseIntradaySource,parseKrxFiveMinute,decodeSeries,NQ_CHART} from '../intraday-feed.mjs';
 import {chartInstrument,findChartInstruments} from '../chart-instruments.mjs';
 
@@ -36,6 +36,21 @@ test('a provisional or missing bar cannot confirm the trap',()=>{
   }
 });
 
+test('observed outcomes separate same-bar target/stop order and missing source history',()=>{
+  const input=fixture(),model=analyzeAuction(input,'15m'),confirmation=model.events.find(e=>e.state==='confirmed'&&e.type==='bullTrap');
+  assert.ok(confirmation?.target?.upper);
+  const base=Date.parse(confirmation.at),next=input.at(-1);
+  const prefix=analyzeAuction(input.slice(0,confirmation.index+1),'15m');
+  assert.equal(auctionOutcomes(prefix,{from:base,hours:6}).pending,1);
+  assert.equal(auctionOutcomes(model,{from:base,hours:6}).goals,1);
+  const ambiguous=analyzeAuction([...input.slice(0,-1),{...next,high:confirmation.invalidation+1}],'15m');
+  const result=auctionOutcomes(ambiguous,{from:base,hours:6});
+  assert.equal(result.ambiguous,1);
+  assert.equal(result.goalDenominator,0);
+  const gap=analyzeAuction([...input.slice(0,-1),{...next,gapBefore:true}],'15m');
+  assert.equal(auctionOutcomes(gap,{from:base,hours:6}).insufficient,1);
+});
+
 test('native candles aggregate to actual OHLCV, stop at session boundaries and omit source gaps',()=>{
   const row=n=>({open:n,high:n+2,low:n-1,close:n+1,volume:100});
   const bars=new Map([[0,row(100)],[900,row(102)],[1800,row(103)],[3600,row(104)]]);
@@ -66,6 +81,24 @@ function framePayload(request,type,timezone,at){
     exchangeTimezoneName:timezone,dataGranularity:'5m',regularMarketTime:at+299},
   timestamp:[at],indicators:{quote:[{open:[100],close:[104],high:[105],low:[99],volume:[7]}]}}]}};
 }
+
+test('equity futures omit Thanksgiving scheduled gaps without overlooking missing trading bars',()=>{
+  const at=Date.parse('2026-11-26T17:50Z')/1000;
+  const friday=Date.parse('2026-11-27T18:10Z')/1000;
+  const result=framePayload(NQ_CHART,'FUTURE','America/Chicago',at);
+  const series=result.chart.result[0];
+  series.timestamp=[at,at+300,at+600,friday];
+  series.meta.regularMarketTime=friday+300;
+  for(const key of ['open','close','high','low','volume'])
+    series.indicators.quote[0][key]=series.timestamp.map(()=>series.indicators.quote[0][key][0]);
+  const parsed=parseIntradaySource(result,NQ_CHART,'NQ=F',5,new Date('2026-11-27T19:15Z'));
+  assert.deepEqual(parsed.sessions.map(row=>new Date(row.end*1000).toISOString()),
+    ['2026-11-26T18:00:00.000Z','2026-11-27T18:15:00.000Z']);
+  const aggregated=aggregateIntradaySeries(parsed,5);
+  assert.equal(decodeSeries(aggregated).find(row=>row.start==='2026-11-26T18:00:00.000Z'),undefined);
+  assert.equal(decodeSeries(aggregated).at(-1).gapBefore,true);
+  assert.ok(aggregated.missing>0);
+});
 
 test('crypto includes weekends and buckets by UTC, while the VIX index omits trade volume',()=>{
   const crypto=chartInstrument('CRYPTO','BTC-USD'),at=Date.parse('2026-12-06T00:00Z')/1000;

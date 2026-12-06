@@ -35,7 +35,11 @@ function makeZones(pivots,atr,rule,bars){
   for(const pivot of pivots){
     const same=groups.find(g=>g.type===pivot.type&&Math.abs(g.price-pivot.price)<=atr*rule.tolerance);
     if(!same){groups.push({type:pivot.type,price:pivot.price,touches:[pivot]});continue;}
-    if(pivot.index-same.touches.at(-1).index<rule.separation)continue;
+    const previous=same.touches.at(-1);
+    if(pivot.index-previous.index<rule.separation)continue;
+    const leftZone=bars.slice(previous.index+1,pivot.index).some(bar=>pivot.type==='high'?
+      bar.low<same.price-atr*.48:bar.high>same.price+atr*.48);
+    if(!leftZone)continue;
     same.touches.push(pivot);same.price=median(same.touches.map(p=>p.price));
   }
   return groups.filter(g=>g.touches.length>=2).map(g=>{
@@ -71,17 +75,20 @@ function absorption(zone,bars,index,side,atr,volumeRatios){
   }).length>=Math.ceil((late.length-1)*.6);
   const rising=(extremes[1]-extremes[0])*direction>=atr*.12,shallower=depths[1]<depths[0]*.88;
   const volumeKnown=legVolume.every(ready),light=volumeKnown&&legVolume[1]<=legVolume[0]*.85;
+  const dwell=rows=>rows.filter(bar=>Math.abs(bar.close-zone.price)<=atr*.85).length/rows.length;
+  const dwellIncreased=dwell(late)>.5&&dwell(late)>dwell(early);
   const checks=[
     [rising,side==='up'?'조정 저점 상승':'반등 고점 하락','직전 조정의 가격 구조 개선 미확인'],
     [shallower,side==='up'?'눌림 깊이 감소':'반등 폭 감소','눌림·반등 폭 감소 미확인'],
     [compression,'봉 변동폭 축소','봉 변동폭 축소 미확인'],
     [overlap,'최근 봉의 가격 범위 중첩','최근 봉 중첩 부족'],
+    [dwellIncreased,'경계 부근 마감 비중 증가','경계 부근 체류 시간 증가 미확인'],
     [light,side==='up'?'눌림 거래량 감소':'반등 거래량 감소',volumeKnown?'조정 거래량 감소 미확인':'같은 세션 구간 거래량 표본 부족']
   ];
   const current=bars[index].close,near=Math.abs(current-zone.price)<=atr*1.8;
   const reasons=['분리된 피벗 접촉 '+zone.touches.length+'회',...checks.filter(c=>c[0]).map(c=>c[1])];
   const counter=checks.filter(c=>!c[0]).map(c=>c[2]);
-  if(!near||!rising||!shallower||(!compression&&!overlap)||reasons.length<4)return null;
+  if(!near||!rising||!shallower||(!compression&&!overlap)||!(light||dwellIncreased))return null;
   return {side,zone,reasons,counter,startAt:touches[0].at};
 }
 
@@ -112,7 +119,9 @@ export function analyzeAuction(input,timeframe){
   }
   function confirm(signal,i,atr,reason){
     signal.confirmedAt=bars[i].asOf;signal.confirmDelay=i-signal.start;
-    record(signal,'confirmed',i,reason);
+    const event=record(signal,'confirmed',i,reason);
+    event.confirmationATR=atr;
+    event.elapsedMinutes=(time(bars[i])-time(bars[signal.start]))/60000;
     follow.push({id:signal.id,signal,from:i,edge:bars[i].close+sign(signal.side)*atr,end:i+rule.outcome,result:null});
   }
   function advanceTests(i,p){
@@ -274,4 +283,57 @@ export function auctionMetrics(model,{from=-Infinity,to=Infinity}={}){
     delay:confirmed.length?median(confirmed.map(e=>e.confirmDelay)):null,
     correct:evaluated.filter(s=>s.directionResult.state==='favorable').length,evaluated:evaluated.length,
     targets:targeted.filter(s=>s.targetResult.state==='target').length,targeted:targeted.length};
+}
+
+export function auctionOutcomes(model,{from=-Infinity,to=Infinity,hours=0}={}){
+  const {bars,events,attempts,rule}=model;
+  const within=bar=>bar&&time(bar)>=from&&time(bar)<=to;
+  const confirmations=events.filter(e=>e.state==='confirmed'&&within(bars[e.index]));
+  const result={...auctionMetrics(model,{from,to}),pending:0,insufficient:0,ended:0,ambiguous:0,
+    invalid:0,stops:0,goalDenominator:0,goals:0,atrHits:0,atrDenominator:0};
+  const targetTimes=[],favorable=[],adverse=[];
+  const completed=attempts.filter(a=>within(bars[a.start])&&a.failureSettledAt!=null&&within(bars[a.failureSettledAt]));
+  result.finishedBreaks=completed.length;
+  result.falseBreaks=completed.filter(a=>a.failureObservedAt!=null&&within(bars[a.failureObservedAt])).length;
+  const latestStage=new Map(events.filter(e=>within(bars[e.index])).map(e=>[e.id,e.state]));
+  result.invalid=[...latestStage.values()].filter(value=>value==='invalid').length;
+  for(const e of confirmations){
+    const direction=sign(e.side),begin=time(bars[e.index]),deadline=hours?begin+hours*3600e3:Infinity;
+    let handled=false,atrHit=false,up=0,down=0,count=0,interrupted=false,windowComplete=false;
+    const goal=e.target?back(e.target,e.side):null,atrLevel=e.price+direction*e.confirmationATR;
+    for(let i=e.index+1;i<bars.length;i++){
+      const bar=bars[i],at=time(bar);
+      if(at>to)break;
+      if(at>deadline){windowComplete=true;break;}
+      if(bar.gapBefore){interrupted=true;break;}
+      count++;
+      const best=direction===1?bar.high-e.price:e.price-bar.low;
+      const worst=direction===1?e.price-bar.low:bar.high-e.price;
+      up=Math.max(up,best);down=Math.max(down,worst);
+      const stop=worst>=direction*(e.price-e.invalidation),target=goal!=null&&best>=direction*(goal-e.price);
+      const touchesATR=best>=direction*(atrLevel-e.price);
+      if(stop&&(target||touchesATR&&!atrHit)){
+        result.ambiguous++;handled=true;break;
+      }
+      if(!stop&&touchesATR)atrHit=true;
+      if(stop||target){
+        if(stop)result.stops++;
+        else{result.goals++;targetTimes.push((at-begin)/60000);}
+        windowComplete=true;break;
+      }
+      if(at>=deadline||!hours&&count>=rule.outcome){windowComplete=true;break;}
+    }
+    if(interrupted){result.insufficient++;continue;}
+    if(handled){result.ended++;continue;}
+    if(!windowComplete){result.pending++;continue;}
+    if(!count){result.insufficient++;continue;}
+    result.ended++;result.atrDenominator++;if(atrHit)result.atrHits++;
+    if(goal!=null)result.goalDenominator++;
+    favorable.push(up/e.price*100);adverse.push(-down/e.price*100);
+  }
+  result.elapsedMinutes=confirmations.length?median(confirmations.map(e=>e.elapsedMinutes)):null;
+  result.targetMinutes=targetTimes.length?median(targetTimes):null;
+  result.mfe=favorable.length?median(favorable):null;
+  result.mae=adverse.length?median(adverse):null;
+  return result;
 }

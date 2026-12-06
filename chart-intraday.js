@@ -14,7 +14,7 @@ export function seriesTime(data){
 }
 
 export function chartIntradayClient(url,headers){
-  const cached=new Map(),models=new WeakMap(),histories=new WeakMap();
+  const cached=new Map(),models=new WeakMap(),histories=new WeakMap(),lastFrames=new Map();
   const rows=(bundle,key)=>{
     if(!histories.has(bundle))histories.set(bundle,{});
     const memo=histories.get(bundle);
@@ -57,15 +57,25 @@ export function chartIntradayClient(url,headers){
       status:!bars.length?'unavailable':(series?.stale||bundle.status==='stale')?'stale':'ok',
       reason:bars.length?[series.missing?series.missing+'개 원본 구간 누락 · 해당 봉 생략':'',koreanCoverage].filter(Boolean).join(' · '):
         '이 시간봉의 제공처 자료가 없습니다.'};
-    const computed=analyzeStrategy(bars,{observedIndicators:key!=='daily'});
-    const guide={...computed,frames:computed.frames.map((point,index)=>({...point,sessionDate:bars[index].sessionDate,
-      closingAuction:bars[index].closingAuction}))};
+    const identity=[bundle.market,bundle.symbol,bundle.currency,bundle.providerSymbol,key].join(':');
+    const priorFrame=lastFrames.get(identity),encoded=series?.rows||[];
+    const identical=priorFrame?.encoded.length===encoded.length&&
+      encoded.every((row,i)=>row.length===priorFrame.encoded[i].length&&row.every((v,j)=>v===priorFrame.encoded[i][j]));
+    let guide=priorFrame?.guide;
+    if(!identical){
+      const computed=analyzeStrategy(bars,{observedIndicators:key!=='daily'});
+      guide={...computed,frames:computed.frames.map((point,index)=>({...point,start:bars[index].start,end:bars[index].end,
+        sessionDate:bars[index].sessionDate,closingAuction:bars[index].closingAuction}))};
+    }
+    const retained=identical?priorFrame.bars:bars;
+    lastFrames.delete(identity);lastFrames.set(identity,{encoded,bars:retained,guide});
+    if(lastFrames.size>24)lastFrames.delete(lastFrames.keys().next().value);
     let quote=stock.quote;
     const currentDay=bars.at(-1)?.sessionDate,prior=rows(bundle,'daily').findLast(bar=>bar.sessionDate<currentDay&&!bar.provisional);
     if(quote&&quote.changePercent==null&&prior&&(!series?.sourceThrough||Date.parse(quote.asOf)>=Date.parse(series.sourceThrough))) {
       quote={...quote,changePercent:(quote.price/prior.close-1)*100};
     }
-    return memo[key]={...stock,frame:key,frameInfo,bars,guide,quote,extendedSession,regularClose:extendedSession?.regularClose};
+    return memo[key]={...stock,frame:key,frameInfo,bars:retained,guide,quote,extendedSession,regularClose:extendedSession?.regularClose};
   }
   return {fetchBundle,frame,rows};
 }

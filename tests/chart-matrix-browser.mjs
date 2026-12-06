@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
+const base=process.env.TEST_SITE_URL||'http://127.0.0.1:5183/preview/';
+const chrome=process.env.CHROME_EXECUTABLE||'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const symbols=[
+  ['삼성전자','','주봉'],['NQ=F','?market=FUT&symbol=NQ%3DF','4시간봉'],
+  ['SOXL','?market=US&symbol=SOXL&exchange=AMEX','5분봉'],
+  ['QQQ','?market=US&symbol=QQQ&exchange=NASDAQ','30분봉'],['BTC','?market=CRYPTO&symbol=BTC-USD','1시간봉']
+];
+const frames=['oneHour','thirtyMinute','fifteenMinute','fiveMinute'];
+const browser=await chromium.launch({headless:true,executablePath:chrome});
+const plot='.matrix-plot svg[role=img]';
+const firstPlot='.guide-plot-scroll svg[role=img]';
+const order=page=>page.locator('.chart-matrix-card').evaluateAll(cards=>cards.map(card=>card.dataset.frame));
+const view=page=>page.locator(plot).evaluateAll(nodes=>nodes.map(p=>p.dataset.viewEnd));
+const matrixToggle=async(page,mobile)=>{
+  if(mobile)await page.locator('.chart-tool-menu summary').click();
+  await page.locator('#chart-matrix-toggle').click();
+  await page.locator(plot).nth(3).waitFor({timeout:24000});
+};
+const selectPreset=async(page,name,mobile)=>{
+  const picker=page.locator('#chart-display-preset');
+  if(mobile&&!await picker.isVisible())await page.locator('.chart-tool-menu summary').click();
+  await picker.selectOption(name);
+  if(mobile&&await picker.isVisible())await page.locator('.chart-tool-menu summary').click();
+};
+await mkdir('outputs',{recursive:true});
+try{
+  for(const [symbol,query,frame] of symbols){
+    for(const mobile of [false,true]){
+      const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});
+      const errors=[];page.on('pageerror',error=>errors.push(error.message));
+      await page.goto(new URL('charts.html'+query,base).href,{waitUntil:'domcontentloaded'});
+      try {
+        await page.locator(firstPlot).waitFor({timeout:24000});
+        const instruments=['NQ=F','BTC'].includes(symbol);
+        assert.match(await page.locator('#chart-latest-price').textContent(),instruments&&symbol==='NQ=F'?/pt/:/USD|KRW/);
+        const averages=await page.locator(firstPlot+' [data-guide-line]').evaluateAll(nodes=>nodes.map(n=>n.dataset.guideLine));
+        assert.ok(averages.includes('ema21')&&averages.includes('ema55'));
+        assert.ok(!averages.includes('ema8'));
+        await page.getByRole('button',{name:frame,exact:true}).click();
+        await page.locator(firstPlot).waitFor({timeout:24000});
+        await matrixToggle(page,mobile);
+        assert.deepEqual(await order(page),frames);
+        assert.equal(await page.locator('.guide-tabs').count(),0);
+        assert.equal(await page.locator('[data-chart-panel=dashboard]').isVisible(),false);
+        await page.locator('[data-matrix-fullscreen]').click();
+        await page.waitForFunction(()=>document.body.classList.contains('chart-focus'));
+        if(!mobile)await page.waitForFunction(selector=>[...document.querySelectorAll(selector)].every(p=>p.getBoundingClientRect().bottom<=innerHeight-40),plot);
+        else await page.waitForFunction(selector=>[...document.querySelectorAll(selector)].every(p=>p.getBoundingClientRect().height<=365),plot);
+        const positions=await page.locator(plot).evaluateAll(nodes=>nodes.map(p=>p.getBoundingClientRect().toJSON()));
+        if(mobile){
+          assert.ok(positions.every(b=>Math.abs(b.left-positions[0].left)<2));
+          assert.ok(positions[1].top>=positions[0].bottom);
+        }else{
+          assert.ok(positions[1].left>positions[0].left&&positions[2].top>=positions[0].bottom);
+          if(symbol==='삼성전자')await page.screenshot({path:'outputs/chart-matrix-desktop.png'});
+        }
+        await selectPreset(page,'auction',mobile);
+        assert.equal(await page.locator('[data-auction-bands]').count(),4);
+        await page.getByRole('button',{name:'시간봉 요약·검증'}).click();
+        const dialog=page.getByRole('dialog',{name:'다중 시간봉 분석'});
+        assert.equal(await dialog.locator('.auction-overview-grid p').count(),4);
+        if(symbol==='NQ=F'){
+          assert.ok(!(await dialog.textContent()).includes('USD'));
+          assert.match(await page.locator('.matrix-status').textContent(),/원본 누락/);
+        }
+        await dialog.getByText('같은 기간의 시간봉별 검증').click();
+        await dialog.locator('tbody tr').last().waitFor();
+        assert.equal(await dialog.locator('tbody tr').count(),4);
+        await dialog.getByLabel('검증 관찰 시간').selectOption('6');
+        await dialog.getByRole('button',{name:'닫기'}).click();
+        await page.getByRole('button',{name:'1시간봉 확대'}).click();
+        assert.equal(await page.locator(plot+':visible').count(),1);
+        await page.getByRole('button',{name:'1시간봉 축소'}).click();
+        if(!mobile){
+          const old=await view(page);
+          await page.locator('[data-matrix-action=back]').click();
+          const independent=await view(page);
+          assert.notEqual(independent[0],old[0]);
+          assert.deepEqual(independent.slice(1),old.slice(1));
+          await page.getByRole('button',{name:'시간 동기화',exact:true}).click();
+          await page.waitForFunction(selector=>[...document.querySelectorAll(selector)].slice(1).every(n=>n.dataset.follow==='false'),plot);
+          const synchronized=await view(page);
+          assert.ok(synchronized.every(x=>Math.abs(Date.parse(x)-Date.parse(synchronized[0]))<=3600e3));
+          const first=page.locator(plot).first();
+          await first.press('End');
+          await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-chart-cursor][visibility=visible]').length>=2);
+          await page.getByRole('button',{name:'십자선 동기화',exact:true}).click();
+          assert.equal(await page.locator('.matrix-plot [data-chart-cursor][visibility=visible]').count(),1);
+          await page.locator('#chart-refresh').click();
+          await page.waitForFunction(()=>!document.querySelector('#chart-refresh').disabled);
+          assert.deepEqual(await view(page),synchronized);
+          await page.locator('#chart-title').click();
+          await page.locator('#chart-stock-search').waitFor();
+          await page.keyboard.press('Escape');
+          await page.locator('[data-workspace-open=watchlist]').click();
+          assert.equal(await page.locator('[data-chart-panel=watchlist]').getAttribute('data-open'),'true');
+          await page.keyboard.press('Escape');
+        }
+        if(mobile&&symbol==='삼성전자')await page.screenshot({path:'outputs/chart-matrix-mobile.png'});
+        await page.locator('[data-matrix-fullscreen]').click();
+        await page.waitForFunction(()=>!document.body.classList.contains('chart-focus'));
+        assert.deepEqual(errors,[]);
+        console.log(JSON.stringify({symbol,mobile,frame,fullscreen:true,auction:true,comparison:true,sync:!mobile}));
+      }catch(error){
+        throw new Error(symbol+' '+(mobile?'mobile':'desktop')+' · '+await page.locator('#chart-status').textContent()+' · '+errors.join(' / '),{cause:error});
+      }finally{await page.close();}
+    }
+  }
+  const page=await browser.newPage();
+  await page.route('**/functions/v1/chart-intraday?**',route=>route.fulfill({status:502,json:{status:'source_unavailable'}}));
+  await page.goto(new URL('charts.html?market=FUT&symbol=NQ%3DF',base).href);
+  await page.getByText('이 종목의 차트 제공이 지연되거나 지원되지 않습니다.',{exact:false}).waitFor();
+  assert.equal(await page.locator(firstPlot).count(),0);
+  await page.close();
+  console.log('Intraday timeout / provider failure shows an empty chart with retry text.');
+}finally{await browser.close();}

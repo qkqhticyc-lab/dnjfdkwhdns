@@ -1,4 +1,4 @@
-import test from'node:test';import assert from'node:assert/strict';import{viewWindow,setWindow,zoomWindow,scalePrice,chartPaneLayout,volumeFractionAt,chartHorizontalLayout}from'../chart-viewport.mjs';
+import test from'node:test';import assert from'node:assert/strict';import{viewWindow,setWindow,zoomWindow,scalePrice,chartPaneLayout,volumeFractionAt,chartHorizontalLayout,timeframeWindow,cursorBar}from'../chart-viewport.mjs';
 const rows=Array.from({length:100},(_,i)=>({asOf:new Date(Date.UTC(2025,0,1+i)).toISOString()}));
 test('pan clamps to actual history and switches latest following only at right edge',()=>{const s={count:20,follow:true};assert.deepEqual(viewWindow(rows,s),{start:80,count:20,end:100});setWindow(rows,s,30,20);assert.equal(s.follow,false);assert.equal(s.startAt,rows[30].asOf);assert.deepEqual(setWindow(rows,s,-100,20),{start:0,count:20,end:20});assert.deepEqual(setWindow(rows,s,1000,20),{start:80,count:20,end:100});assert.equal(s.follow,true);});
 test('refresh appends or rolls history without moving a historical date anchor; latest follows new bars',()=>{const s={count:20,follow:true};setWindow(rows,s,30,20);const more=[...rows,{asOf:'2026-01-01T00:00:00.000Z'}];assert.equal(more[viewWindow(more,s).start].asOf,rows[30].asOf);assert.equal(rows.slice(5)[viewWindow(rows.slice(5),s).start].asOf,rows[30].asOf);s.follow=true;assert.equal(viewWindow(more,s).end,101);});
@@ -7,3 +7,12 @@ test('price axis scaling preserves anchor and protects finite range',()=>{const 
 
 test('volume divider resizes panes within bounds while preserving drawable price/volume areas',()=>{for(const h of[220,600,1400]){const p=chartPaneLayout(h,.16),expanded=chartPaneLayout(h,volumeFractionAt(h,p.separator-50)),shrunk=chartPaneLayout(h,volumeFractionAt(h,p.separator+50));assert.ok(expanded.volumeHeight>=p.volumeHeight);assert.ok(expanded.priceBottom<=p.priceBottom);assert.ok(shrunk.volumeHeight<=p.volumeHeight);assert.ok(shrunk.priceBottom>=p.priceBottom);assert.ok(chartPaneLayout(h,volumeFractionAt(h,-1e6)).volumeFraction<=.5);assert.ok(Math.abs(chartPaneLayout(h,volumeFractionAt(h,1e6)).volumeHeight-24)<1e-8);assert.ok(p.priceBottom>p.top&&p.volumeBottom>p.separator);assert.ok(Math.abs(volumeFractionAt(h,p.separator)-p.volumeFraction)<1e-10);}});
 test('last candle keeps right-hand viewing space at every zoom and projected triangle can extend it',()=>{for(const w of[320,390,1000,2000])for(const count of[8,60,500]){const a=chartHorizontalLayout(w,count);assert.ok(a.padding>=40);assert.ok(a.lastX<a.right);assert.ok(a.step>0);const b=chartHorizontalLayout(w,count,a.extra+30);assert.ok(b.padding>a.padding);assert.ok(b.lastX<a.lastX);}});
+test('shared time ranges select equal intervals, and a cursor in an exchange gap selects no candle',()=>{
+ const minute=60000,begin=Date.UTC(2026,11,4,14,30),at=(from,to)=>({start:new Date(begin+from*minute).toISOString(),end:new Date(begin+to*minute).toISOString()});
+ const hour=[at(0,60),at(60,120)],short=[at(0,15),at(45,60),at(60,75),at(75,90),at(90,105),at(105,120)];
+ const range=timeframeWindow(hour,{start:0,end:1});
+ assert.deepEqual(viewWindow(short,{timeRange:range}),{start:0,end:2,count:2});
+ assert.equal(cursorBar(hour,begin+20*minute),0);
+ assert.equal(cursorBar(short,begin+20*minute),-1);
+ assert.equal(viewWindow(short,{timeRange:{from:begin+160*minute,to:begin+200*minute}}).outside,true);
+});

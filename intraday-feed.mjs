@@ -62,18 +62,40 @@ function equitySessions(meta,market){
   return [...unique.values()].sort((a,b)=>a.start-b.start);
 }
 
-function futuresSessions(times){
-  const zone=zones.FUT,dates=new Map();
+const equityFutures=new Set(['NQ=F','ES=F','YM=F']);
+// CME Globex holiday hours are product-specific. Times here are America/Chicago.
+// https://www.cmegroup.com/trading-hours
+const equityHolidayClose={
+  '2026-01-01':null,'2026-01-19':720,'2026-02-16':720,'2026-04-03':495,
+  '2026-05-25':720,'2026-06-19':720,'2026-07-03':720,'2026-09-07':720,
+  '2026-11-26':720,'2026-11-27':735,'2026-12-24':735,'2026-12-25':null,'2027-01-01':null
+};
+const metalsHolidayClose={
+  '2026-01-01':null,'2026-04-03':null,'2026-06-19':720,'2026-07-03':720,'2026-09-07':810,
+  '2026-11-26':810,'2026-11-27':825,'2026-12-25':null,'2027-01-01':null
+};
+function futuresClose(date,symbol){
+  const calendar=equityFutures.has(symbol)?equityHolidayClose:metalsHolidayClose;
+  return Object.hasOwn(calendar,date)?calendar[date]:960;
+}
+function futuresSessions(times,symbol){
+  const zone=zones.FUT,dates=[];
   for(const at of times){
     if(!positive(at))continue;
     const date=localDate(at,zone),minutes=clock(at,zone);
     if(minutes>=960&&minutes<1020)continue;
     const tradeDate=minutes>=1020?nextDate(date,1):date,weekday=new Date(tradeDate+'T00:00Z').getUTCDay();
     if(weekday===0||weekday===6)continue;
-    if(!dates.has(tradeDate))dates.set(tradeDate,{start:wall(nextDate(tradeDate,-1),1020,zone),
-      end:wall(tradeDate,960,zone),date:tradeDate,part:0});
+    dates.push(tradeDate);
   }
-  return [...dates.values()].sort((a,b)=>a.start-b.start);
+  dates.sort();
+  const sessions=[];
+  for(let date=dates[0];date&&date<=dates.at(-1);date=nextDate(date,1)){
+    const day=new Date(date+'T00:00Z').getUTCDay(),close=futuresClose(date,symbol);
+    if(!day||day===6||close==null)continue;
+    sessions.push({start:wall(nextDate(date,-1),1020,zone),end:wall(date,close,zone),date,part:0});
+  }
+  return sessions;
 }
 
 function cryptoSessions(times){
@@ -92,8 +114,10 @@ function matchesVenue(meta,request){
     meta.instrumentType===(request.market==='CRYPTO'?'CRYPTOCURRENCY':'INDEX');
 }
 
-function futuresClosedCutoff(cutoff,now){
-  const zone=zones.FUT,close=wall(localDate(cutoff,zone),960,zone);
+function futuresClosedCutoff(cutoff,now,symbol){
+  const zone=zones.FUT,date=localDate(cutoff,zone),closing=futuresClose(date,symbol);
+  if(closing==null)return cutoff;
+  const close=wall(date,closing,zone);
   return cutoff>=close-60&&cutoff<close&&epoch(now)>=close?close:cutoff;
 }
 
@@ -108,10 +132,10 @@ function verifiedResult(payload,request,symbol,granularity){
 
 export function parseIntradaySource(payload,request,symbol,baseMinutes,now=new Date()){
   const {meta,quote,times}=verifiedResult(payload,request,symbol,baseMinutes+'m');
-  const sessions=request.market==='FUT'?futuresSessions(times):request.market==='CRYPTO'?cryptoSessions(times):equitySessions(meta,request.market);
+  const sessions=request.market==='FUT'?futuresSessions(times,symbol):request.market==='CRYPTO'?cryptoSessions(times):equitySessions(meta,request.market);
   if(!sessions.length||!positive(meta.regularMarketTime))throw Error('Trading session data unavailable');
   const observed=Math.min(epoch(now),meta.regularMarketTime);
-  const cutoff=request.market==='FUT'?futuresClosedCutoff(observed,now):observed,bars=new Map();
+  const cutoff=request.market==='FUT'?futuresClosedCutoff(observed,now,symbol):observed,bars=new Map();
   for(const [i,start] of times.entries()){
     const open=quote.open?.[i],high=quote.high?.[i],low=quote.low?.[i],close=quote.close?.[i],volume=quote.volume?.[i];
     if(!positive(start)||start>cutoff||![open,high,low,close].every(positive)||
@@ -180,15 +204,16 @@ export function parseKrxFiveMinute(raw,reference,now){
 function dailySeries(payload,request,symbol,now){
   const {meta,times,quote}=verifiedResult(payload,request,symbol,'1d');
   const observed=Math.min(epoch(now),meta.regularMarketTime);
-  const cutoff=request.market==='FUT'?futuresClosedCutoff(observed,now):observed,rows=[],used=new Set();
+  const cutoff=request.market==='FUT'?futuresClosedCutoff(observed,now,symbol):observed,rows=[],used=new Set();
   for(const [i,at] of times.entries()){
     const open=quote.open?.[i],high=quote.high?.[i],low=quote.low?.[i],close=quote.close?.[i],volume=quote.volume?.[i];
     if(!positive(at)||at>cutoff||![open,high,low,close].every(positive)||high<Math.max(open,low,close)||low>Math.min(open,close))continue;
     const zone=zones[request.market],day=localDate(at,zone),date=request.market==='FUT'&&clock(at,zone)>=1020?nextDate(day,1):day;
-    if(used.has(date))continue;used.add(date);
+    const futuresEnd=request.market==='FUT'?futuresClose(date,symbol):960;
+    if(used.has(date)||futuresEnd==null)continue;used.add(date);
     const session=meta.currentTradingPeriod?.regular;
     const defaultEnd=request.market==='CRYPTO'?1440:request.market==='INDEX'?915:
-      request.market==='KR'&&delayedKrxClose.has(date)?990:['KR','JP'].includes(request.market)?930:960;
+      request.market==='KR'&&delayedKrxClose.has(date)?990:['KR','JP'].includes(request.market)?930:futuresEnd;
     const end=session?.end&&localDate(session.end-1,zone)===date&&session.end-at<86400&&!['FUT','KR','CRYPTO'].includes(request.market)?
       session.end:wall(date,defaultEnd,zone);
     rows.push([at,end,open,high,low,close,request.market!=='INDEX'&&Number.isFinite(volume)&&volume>=0?volume:null,end>cutoff?1:0,0,date]);
