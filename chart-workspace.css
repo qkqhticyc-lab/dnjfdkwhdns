@@ -149,6 +149,7 @@ body.chart-matrix-mode.chart-focus .chart-mobile-dock{bottom:5px}
  body.chart-matrix-mode.chart-focus .chart-matrix-card,.chart-matrix-card{height:clamp(230px,42dvh,365px)}
  body.chart-matrix-mode.chart-focus .chart-matrix[data-expanded=true] .chart-matrix-card{height:64dvh}
  .matrix-status{padding:6px 1px}
+ body.chart-matrix-mode #stock-chart,body.chart-matrix-mode .matrix-plot .guide-plot-scroll{overflow:clip}
  .stock-chart .matrix-plot .guide-plot-scroll svg{touch-action:pan-y}
 }
 #chart-series-time{margin:3px 0 7px;font-size:11px;color:#536d62}

@@ -100,7 +100,19 @@ try{
           assert.equal(await page.locator('[data-chart-panel=watchlist]').getAttribute('data-open'),'true');
           await page.keyboard.press('Escape');
         }
-        if(mobile&&symbol==='삼성전자')await page.screenshot({path:'outputs/chart-matrix-mobile.png'});
+        if(mobile&&symbol==='삼성전자'){
+          await page.screenshot({path:'outputs/chart-matrix-mobile.png'});
+          const cdp=await page.context().newCDPSession(page);
+          const y=await page.locator(plot).first().evaluate(n=>Math.floor(n.getBoundingClientRect().top+160));
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:130,y}]});
+          for(let step=1;step<=8;step++){
+            await page.waitForTimeout(35);
+            await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:130,y:y-step*30}]});
+          }
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          await page.waitForFunction(()=>document.querySelector('.chart-center').scrollTop>80);
+          await page.locator('.chart-center').evaluate(n=>n.scrollTop=0);
+        }
         await page.locator('[data-matrix-fullscreen]').click();
         await page.waitForFunction(()=>!document.body.classList.contains('chart-focus'));
         assert.deepEqual(errors,[]);
