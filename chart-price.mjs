@@ -1,4 +1,7 @@
+import {sessionClock,usSessionHours} from './premarket-core.mjs';
+
 const numeric=v=>v!=null&&String(v).trim()!==''&&/^[+-]?[\d,]+(?:\.\d+)?$/.test(String(v))&&Number.isFinite(Number(String(v).replaceAll(',','')))?Number(String(v).replaceAll(',','')):null;
+const direction=percent=>percent==null?'unknown':percent>0?'up':percent<0?'down':'flat';
 // Official quote comparisons can differ from historical adjusted daily closes.
 export function normalizeChartQuote(raw,{market,symbol,providerSymbol,currency},now=new Date()){
  const nation={KR:'KOR',US:'USA',HK:'HKG',JP:'JPN'}[market];
@@ -15,12 +18,12 @@ export function chartPriceSummary(data){
  const close=data?.regularClose;
  if(['ok','stale'].includes(close?.status)&&close.market===data.market&&close.symbol===data.symbol&&close.currency===data.currency&&Number.isFinite(close.price)&&close.price>0&&/^\d{4}-\d{2}-\d{2}$/.test(close.sessionDate||'')&&Number.isFinite(Date.parse(close.asOf))){
   const percent=Number.isFinite(close.changePercent)?close.changePercent:null;
-  return{price:close.price,percent,direction:percent==null?'unknown':percent>0?'up':percent<0?'down':'flat',priceDate:close.asOf,sessionDate:close.sessionDate,sessionEnd:close.sessionEnd,source:'regular-close',stale:close.status==='stale'};
+  return{price:close.price,percent,direction:direction(percent),priceDate:close.asOf,sessionDate:close.sessionDate,sessionEnd:close.sessionEnd,source:'regular-close',stale:close.status==='stale'};
  }
  const quote=data?.quote;
  if(['ok','stale'].includes(quote?.status)&&quote.market===data.market&&quote.symbol===data.symbol&&quote.currency===data.currency&&Number.isFinite(quote.price)&&quote.price>0){
   const percent=Number.isFinite(quote.changePercent)?quote.changePercent:null;
-  return{price:quote.price,percent,direction:percent==null?'unknown':percent>0?'up':percent<0?'down':'flat',priceDate:quote.asOf,source:'quote',stale:quote.status==='stale'};
+  return{price:quote.price,percent,direction:direction(percent),priceDate:quote.asOf,source:'quote',stale:quote.status==='stale'};
  }
  const last=data?.bars?.at(-1);
  if(!Number.isFinite(last?.close)||last.close<=0)return null;
@@ -34,9 +37,31 @@ export function retainRegularClose(next,previous){
 // fallback must come from a completed bar and is identified as a close.
 export function chartAxisPrice(data){
  const summary=chartPriceSummary(data);
+ const bar=completedBarPrice(data);
+ return summary&&summary.source!=='daily'?{...summary,lastClose:bar?.lastClose||null}:bar;
+}
+
+function completedBarPrice(data){
  const last=data?.bars?.findLast(bar=>!bar.provisional&&Number.isFinite(bar.close)&&bar.close>0);
  const lastClose=last?{price:last.close,at:last.date||last.end||last.asOf}:null;
- if(summary&&summary.source!=='daily')return{...summary,lastClose};
  return lastClose?{price:lastClose.price,priceDate:lastClose.at,source:'bar-close',direction:'unknown',
   stale:data.status==='stale'||data.frameInfo?.status==='stale',lastClose}:null;
+}
+
+export function chartAxisPrices(data,now=new Date()){
+ const base=chartAxisPrice(data),session=data.extendedSession||data.premarket;
+ if(data.market!=='US'||session?.session!=='pre'||session.state!=='open'||!['ok','stale'].includes(session.status)||
+    session.market!==data.market||session.symbol!==data.symbol||session.currency!==data.currency||
+    !Number.isFinite(session.price)||session.price<=0)return base?[base]:[];
+ const at=Date.parse(session.asOf);
+ if(!Number.isFinite(at)||at>now.getTime()+60000)return base?[base]:[];
+ const current=sessionClock(now),traded=sessionClock(at),hours=usSessionHours(current.date);
+ if(current.date!==session.sessionDate||traded.date!==current.date||
+    current.time<hours.preStart||current.time>=hours.regularStart||
+    traded.time<hours.preStart||traded.time>=hours.regularStart)return base?[base]:[];
+ const close=base?.source==='regular-close'&&base.sessionDate<current.date?base:completedBarPrice(data);
+ const percent=Number.isFinite(session.changePercent)?session.changePercent:null;
+ const pre={source:'premarket',price:session.price,priceDate:session.asOf,percent,direction:direction(percent),
+  stale:session.status==='stale'};
+ return close?[close,pre]:[pre];
 }

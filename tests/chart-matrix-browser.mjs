@@ -186,9 +186,9 @@ try{
         exchange:'NASDAQ',timezone:'America/New_York',collectedAt:new Date(ts*1000).toISOString(),
         frames:{daily:series(1440,250),oneHour:series(60,400),thirtyMinute:series(30,400),
           fifteenMinute:series(15,400),fiveMinute:series(5,600)}};
-      let price=98.72;
-      await page.clock.install();
-      await page.route('**/functions/v1/chart-intraday?**',route=>route.fulfill({json:{...payload,
+      let price=98.72,extendedSession;
+      await page.clock.install({time:new Date('2026-12-07T13:25:00Z')});
+      await page.route('**/functions/v1/chart-intraday?**',route=>route.fulfill({json:{...payload,extendedSession,
         quote:{market:'US',symbol:'QQQ',currency:'USD',status:'ok',price,changePercent:price>99?2:-1,
           asOf:new Date(ts*1000+(price>99?30000:0)).toISOString()}}}));
       await page.goto(new URL('charts.html?market=US&symbol=QQQ&exchange=NASDAQ&frame=15m',base).href);
@@ -207,18 +207,39 @@ try{
       assert.ok(Number(await plots.first().getAttribute('data-price-max'))<170.23);
       await page.locator('[data-matrix-action=latest]').click();
       assert.equal(await plots.first().locator(priceLayer).getAttribute('data-price-value'),'170.23');
+      const premarket='[data-premarket-price]';
+      const identity={market:'US',symbol:'QQQ',currency:'USD',status:'ok'};
+      extendedSession={...identity,session:'pre',state:'open',sessionDate:'2026-12-07',price:98.73,changePercent:.01,
+        asOf:'2026-12-07T13:20:00Z',regularClose:{...identity,sessionDate:'2026-12-04',price:98.72,asOf:'2026-12-04T21:00:00Z'}};
+      await page.clock.fastForward(31000);
+      await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-premarket-price]').length===4);
+      assert.ok(await plots.evaluateAll(charts=>charts.every(chart=>{
+        const [a,b]=[...chart.querySelectorAll('[data-current-price-badge]')].map(node=>node.getBoundingClientRect());
+        return a&&b&&(a.bottom<=b.top||b.bottom<=a.top);
+      })));
+      extendedSession={...extendedSession,price:170.15,changePercent:72.36,asOf:'2026-12-07T13:24:00Z'};
+      await page.clock.fastForward(31000);
+      await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-premarket-price][data-price-value="170.15"]').length===4);
+      assert.deepEqual(await view(page),before);
+      await page.locator('[data-matrix-action=back]').click();
+      assert.equal(await plots.first().locator(premarket).count(),0);
+      assert.ok(Number(await plots.first().getAttribute('data-price-max'))<170.15);
+      await page.locator('[data-matrix-action=latest]').click();
+      assert.equal(await plots.first().locator(premarket).getAttribute('data-price-value'),'170.15');
       const preset=await page.locator('#chart-display-preset').inputValue();
       await page.locator('[data-matrix-fullscreen]').click();
       await page.locator('[data-workspace-open=settings]').click();
       await page.locator('[data-display-toggle=currentPrice]').uncheck();
       assert.equal(await page.locator('.matrix-plot '+priceLayer).count(),0);
+      assert.equal(await page.locator('.matrix-plot '+premarket).count(),0);
       assert.equal(await page.locator('#chart-display-preset').inputValue(),preset);
       await page.locator('[data-display-toggle=currentPrice]').check();
       await page.keyboard.press('Escape');
       await checkPriceLabels(plots,'USD');
+      assert.equal(await page.locator('.matrix-plot '+premarket).count(),4);
     }finally{await page.close();}
   }
-  console.log('Quote-only matrix refresh, historical axis, and preset-independent price visibility verified.');
+  console.log('Quote-only and premarket-only matrix refresh, distinct session labels, historical axis and price visibility verified.');
   for(const [symbol,query,frame] of symbols){
     for(const mobile of [false,true]){
       const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});

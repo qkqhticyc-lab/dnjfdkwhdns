@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import{chartAxisPrice,chartPriceSummary,normalizeChartQuote}from'../chart-price.mjs';
+import{chartAxisPrice,chartAxisPrices,chartPriceSummary,normalizeChartQuote}from'../chart-price.mjs';
 import {INDICATORS,normalizeHistory,indicatorFromHistory,chartSymbols,collectStockChart,collectIndicators} from '../quotes-core.mjs';
 const history=(symbol,close=[4.7,4.9,5,4.94])=>({chart:{result:[{meta:{symbol,exchangeTimezoneName:'America/New_York'},timestamp:['20260730','20260930','20261029','20261030'].map(d=>Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)+'T15:00:00Z')/1000),indicators:{quote:[{open:[...close],high:[...close],low:[...close],close:[...close],volume:[null,0,100,200]}]}}]}});
 test('chart header uses the official quote comparison instead of a different historical daily-price basis',()=>{
@@ -39,3 +39,21 @@ test('Naver chart uses exact country/code identity, actual daily OHLCV and corre
  const d=await collectStockChart({market:'HK',symbol:'80700',currency:'CNY'},fetcher);assert.equal(d.currency,'CNY');assert.equal(d.providerSymbol,'80700.HK');assert.equal(d.bars[0].date,'2026-10-29');assert.equal(d.bars[0].volume,0);assert.equal(d.bars[1].volume,1200);assert.equal(d.bars[1].open,350);await assert.rejects(collectStockChart({market:'HK',symbol:'80700',currency:'HKD'},fetcher),/Currency/);await assert.rejects(collectStockChart({market:'US',symbol:'80700'},fetcher),/Invalid/);
 });
 test('an unavailable source yields missing cards, never zero quotes',async()=>{const d=await collectIndicators(async()=>({ok:false,status:503}));assert.equal(d.items.length,12);assert.ok(d.items.every(i=>i.status==='unavailable'&&i.price===undefined));});
+test('US premarket appears separately only within the active New York session',()=>{
+ const identity={market:'US',symbol:'QQQ',currency:'USD'},asOf='2026-11-30T13:00:00Z',now=new Date('2026-11-30T13:10:00Z');
+ const regularClose={...identity,status:'ok',sessionDate:'2026-11-27',asOf:'2026-11-27T18:00:00Z',price:480};
+ const extendedSession={...identity,status:'ok',session:'pre',state:'open',price:484,changePercent:.83,asOf,sessionDate:'2026-11-30'};
+ const data={...identity,regularClose,extendedSession,bars:[{date:'2026-11-27',close:480}]};
+ const prices=(d=data,t=now)=>chartAxisPrices(d,t).map(({source,price,direction,stale})=>[source,price,direction,stale]);
+ assert.deepEqual(prices(),[['regular-close',480,'unknown',false],['premarket',484,'up',false]]);
+ assert.deepEqual(prices({...data,regularClose:null,quote:{...extendedSession}},now),
+  [['bar-close',480,'unknown',false],['premarket',484,'up',false]]);
+ assert.deepEqual(prices({...data,extendedSession:{...extendedSession,status:'stale'}}).at(-1),['premarket',484,'up',true]);
+ for(const clock of ['2026-11-30T08:59:00Z','2026-11-30T14:30:00Z','2026-12-01T13:10:00Z'])
+  assert.equal(prices(data,new Date(clock)).length,1);
+ for(const overrides of [{symbol:'SPY'},{market:'KR'},{session:'post'},{state:'previous'},{status:'unavailable'},
+  {asOf:'2026-11-27T13:00:00Z'},{asOf:'2026-11-30T08:59:00Z'}])
+  assert.equal(prices({...data,extendedSession:{...extendedSession,...overrides}}).length,1);
+ const summer={...data,extendedSession:{...extendedSession,asOf:'2026-07-13T08:04:00Z',sessionDate:'2026-07-13'}};
+ assert.equal(prices(summer,new Date('2026-07-13T08:05:00Z')).at(-1)[0],'premarket');
+});

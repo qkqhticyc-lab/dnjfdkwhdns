@@ -29,7 +29,32 @@ await p.goto(base+'charts.html?market=KR&symbol=005930&currency=KRW');await p.lo
 extended={status:'waiting',market:'KR',symbol:'005930',session:'nxt',sessionDate:'2026-11-30'};await refresh();assert.match(await host.textContent(),/호가 접수/);
 extended={status:'ok',market:'KR',symbol:'005930',currency:'KRW',session:'nxt',sessionDate:'2026-11-30',state:'open',price:191100,regularClose:{status:'ok',market:'KR',symbol:'005930',currency:'KRW',sessionDate:'2026-11-30',sessionEnd:'15:30',price:189000,changePercent:5.5,asOf:'2026-11-30T06:30:00Z'},changePercent:6.7,asOf:'2026-11-30T07:00:00Z',referenceLabel:'전일 종가 대비',points:[{at:'2026-11-30T06:40:00Z',price:190000},{at:'2026-11-30T07:00:00Z',price:191100}]};await refresh();assert.match(await p.locator('#chart-latest-price').textContent(),/15:30 정규장 종가189,000 KRW/);assert.match(await host.textContent(),/191,100 KRW/);assert.match(await host.textContent(),/6.7% · 전일 종가 대비/);assert.equal(await host.locator('svg').count(),1);await checkPriceGutter('KRW');await host.screenshot({path:'outputs/nxt-session-'+width+'.png'});
 extended={...extended,status:'unavailable'};await refresh();assert.match(await host.textContent(),/이전 조회 자료/);assert.match(await host.textContent(),/191,100/);
-extended={status:'ok',market:'US',symbol:'AAPL',currency:'USD',session:'pre',sessionDate:'2026-11-30',state:'open',price:100,changePercent:1,asOf:'2026-11-30T13:00:00Z',points:[{at:'2026-11-30T09:00:00Z',price:99},{at:'2026-11-30T13:00:00Z',price:100}]};await p.goto(base+'charts.html?market=US&symbol=AAPL&currency=USD');await p.locator('.guide-plot-scroll svg').first().waitFor({timeout:45000});await p.waitForFunction(()=>!document.querySelector('#chart-refresh').disabled);assert.match(await host.locator('h3').textContent(),/미국 프리장/);await checkPriceGutter('USD');
+const premarket=p.locator('#stock-chart [data-premarket-price]'),normal=p.locator('#stock-chart [data-current-price]');
+assert.equal(await premarket.count(),0);
+await p.clock.setFixedTime(new Date('2026-11-30T14:05:00Z'));
+const regularPrice=Number(last.close.toFixed(2));
+const identity={market:'US',symbol:'AAPL',currency:'USD',status:'ok'};
+extended={...identity,session:'pre',sessionDate:'2026-11-30',state:'open',price:regularPrice+.02,changePercent:.01,asOf:'2026-11-30T13:00:00Z',
+ regularClose:{...identity,sessionDate:'2026-11-27',sessionEnd:'13:00',asOf:'2026-11-27T18:00:00Z',price:regularPrice},
+ points:[{at:'2026-11-30T09:00:00Z',price:regularPrice-.05},{at:'2026-11-30T13:00:00Z',price:regularPrice+.02}]};
+await p.goto(base+'charts.html?market=US&symbol=AAPL&currency=USD');await p.locator('.guide-plot-scroll svg').first().waitFor({timeout:45000});
+await p.waitForFunction(()=>!document.querySelector('#chart-refresh').disabled);
+assert.match(await host.locator('h3').textContent(),/미국 프리장/);await checkPriceGutter('USD');
+assert.match(await premarket.getAttribute('aria-label'),/미국 프리장.*08:00 ET.*전일 정규장 종가 대비/);
+assert.equal(await normal.getAttribute('data-price-source'),'regular-close');
+const layered=await p.locator('#stock-chart .guide-plot-scroll svg').first().evaluate(plot=>{
+ const guides=[...plot.querySelectorAll('[data-current-price-badge]')].map(el=>el.getBoundingClientRect());
+ const [a,b]=guides,overlap=(first,second)=>first.top<second.bottom&&first.bottom>second.top;
+ return !!a&&!!b&&!overlap(a,b)&&guides.every(rect=>rect.right<=plot.getBoundingClientRect().right&&
+  [...plot.querySelectorAll('[data-price-tick]')].every(tick=>!overlap(tick.getBoundingClientRect(),rect)));
+});
+assert.ok(layered,'premarket and regular labels share the gutter without collisions');
+extended={...extended,price:regularPrice-1.25,changePercent:-.83,asOf:'2026-11-30T14:00:00Z'};
+await refresh();
+assert.equal(Number(await premarket.getAttribute('data-price-value')),regularPrice-1.25);
+assert.equal(await premarket.getAttribute('data-direction'),'down');
+await p.clock.setFixedTime(new Date('2026-11-30T14:30:00Z'));
+await refresh();assert.equal(await premarket.count(),0);
 extended={...extended,status:'unavailable',session:'post'};await refresh();assert.match(await host.locator('h3').textContent(),/미국 애프터장/);assert.doesNotMatch(await host.textContent(),/100 USD|이전 조회 자료/);
 extended={...extended,status:'ok',state:'open',price:105.25,changePercent:2.5,asOf:'2026-11-30T22:00:00Z',referenceLabel:'당일 정규장 종가 대비',regularClose:{status:'ok',market:'US',symbol:'AAPL',currency:'USD',sessionDate:'2026-11-30',sessionEnd:'16:00',price:102.68,changePercent:1.8,asOf:'2026-11-30T21:00:00Z'},points:[{at:'2026-11-30T21:00:00Z',price:103},{at:'2026-11-30T22:00:00Z',price:105.25}]};await refresh();assert.match(await p.locator('#chart-latest-price').textContent(),/16:00 정규장 종가102.68 USD/);assert.match(await host.textContent(),/105.25 USD/);assert.match(await host.textContent(),/당일 정규장 종가 대비/);assert.match(await host.locator('h3').textContent(),/16:00–20:00/);await checkPriceGutter('USD');await host.screenshot({path:'outputs/us-post-session-'+width+'.png'});
 extended={...extended,status:'unavailable',sessionDate:'2026-12-01'};await refresh();assert.doesNotMatch(await host.textContent(),/105.25|이전 조회 자료/);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);console.log(JSON.stringify({width,nxt:true,prePostSwitch:true,noCrossSessionStale:true,errors}));await p.close();}}finally{await b.close();}

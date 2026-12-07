@@ -3,8 +3,8 @@ import{newsDateForBar}from'./stock-news-core.mjs';
 import{reboundCandidate}from'./rebound-candidate-core.mjs';
 import{entryTrigger,ENTRY_KEYS}from'./entry-types.mjs';
 import{formatPrice,formatTarget,formatPriceReason,displayPrice,priceDistancePct}from'./price-display.mjs';
-import{chartPriceSummary,chartAxisPrice}from'./chart-price.mjs';
-import{drawAxisPrice}from'./chart-axis-price.js';
+import{chartPriceSummary,chartAxisPrices}from'./chart-price.mjs';
+import{drawAxisPrices}from'./chart-axis-price.js';
 import{viewWindow,setWindow,zoomWindow,scalePrice,chartPaneLayout,volumeFractionAt,chartHorizontalLayout,timeframeWindow,cursorBar}from'./chart-viewport.mjs';
 import{SHORT_FRAMES}from'./intraday-feed.mjs';
 import{chartWeekStart}from'./chart-weekly.mjs';
@@ -245,8 +245,8 @@ export function guideView(data,options={}){
   const crossingRoom=showStructureCrossings(display)?Math.max(0,...(model?.crossings||[]).map(h=>h.index-window.end+2)):0;
   const horizontal=chartHorizontalLayout(width,frames.length,Math.max(projected,crossingRoom)),{left,right,step}=horizontal,top=pane.top,bottom=pane.priceBottom,x=i=>left+(i+.5)*step;
   const values=[...frames.flatMap(p=>[p.high,p.low,p.close,...averages.map(l=>p[l.key])]),...(enabled.levels?[...(signal?.status==='active'?[signal.entry,signal.initialStop,signal.tp1,signal.tp2]:[])]:[])].filter(v=>Number.isFinite(v)&&v>0);
-  const quote=options.display?.currentPrice()?chartAxisPrice(data):null;
-  if(latestView&&!view.price&&quote)values.push(quote.price);
+  const quotes=options.display?.currentPrice()?chartAxisPrices(data).filter(quote=>latestView||quote.source!=='premarket'):[];
+  if(latestView&&!view.price)values.push(...quotes.map(quote=>quote.price));
   const visibleLow=Math.min(...values),visibleHigh=Math.max(...values),pad=(visibleHigh-visibleLow||visibleHigh*.01)*.09;
   const nearZones=showStructureZones(display)?(model?.zones||[]).filter(zone=>zone.lower>=visibleLow-pad&&zone.upper<=visibleHigh+pad):[];
   const lo=Math.min(visibleLow,...nearZones.map(zone=>zone.lower)),hi=Math.max(visibleHigh,...nearZones.map(zone=>zone.upper));
@@ -375,10 +375,10 @@ export function guideView(data,options={}){
   const cursor=svg('line',{'data-chart-cursor':'',x1:x(frames.length-1),x2:x(frames.length-1),y1:top,y2:volBottom,stroke:'#b2c4cf','stroke-width':1,'stroke-dasharray':'2 4','pointer-events':'none',visibility:'hidden','aria-hidden':'true'});plot.append(cursor);
   const quoteFormat=v=>v.toLocaleString('ko-KR',{minimumFractionDigits:data.currency==='USD'?Math.min(2,data.digits??2):0,
    maximumFractionDigits:data.digits??(data.currency==='KRW'||data.currency==='JPY'?0:data.currency==='USD'&&v<1?4:2)});
-  const quoteBounds=drawAxisPrice(plot,quote,{left,right,top,bottom,width,min,max,y,format:quoteFormat,unit});
-  for(const {tick,yy} of priceTicks)if(!quoteBounds||yy+12<quoteBounds.top||yy-12>quoteBounds.bottom)
+  const quoteBounds=drawAxisPrices(plot,quotes,{left,right,top,bottom,width,min,max,y,format:quoteFormat,unit});
+  for(const {tick,yy} of priceTicks)if(quoteBounds.every(box=>yy+12<box.top||yy-12>box.bottom))
    plot.append(svg('text',{'data-price-tick':'',x:right+9,y:yy+4,fill:'#b2c4cf','font-size':11},num(tick,data.digits??(data.currency==='KRW'?0:2))));
-  const crosshair=priceCrosshair(plot,{left,right,top,bottom,min,max,format:price,interactive:false,labelWidth:width-right-2,avoidLabel:quoteBounds});
+  const crosshair=priceCrosshair(plot,{left,right,top,bottom,min,max,format:price,interactive:false,labelWidth:width-right-2,avoidLabels:quoteBounds});
   const inspect=el('p',null,'guide-inspect'),legend=el('div',null,'guide-legend'),readout=el('div',null,'guide-chart-readout');readout.setAttribute('aria-label','선택한 봉 가격과 이동평균');readout.append(inspect,legend);scroll.insertBefore(readout,plot);const signalInfo=el('p',null,'guide-inspect-signals');content.append(signalInfo);let selected=frames.length-1;
   function choose(i,showCursor=true,priceY=undefined,publish=true){selected=Math.max(0,Math.min(frames.length-1,i));const p=frames[selected];if(showCursor&&priceY!==null)crosshair.showAt(priceY??y(p.close));else crosshair.hide();cursor.setAttribute('x1',x(selected));cursor.setAttribute('x2',x(selected));cursor.setAttribute('visibility',showCursor?'visible':'hidden');if(showCursor)cursor.dataset.asOf=p.asOf;else delete cursor.dataset.asOf;
    if(publish){view.cursorAt=showCursor?Date.parse(p.end||p.asOf):null;options.onCursor?.(view.cursorAt);}inspect.textContent=when(p.asOf,frame)+(p.closingAuction?' · 종가 동시호가 포함':'')+' · 시 '+price(p.open)+' / 고 '+price(p.high)+' / 저 '+price(p.low)+' / 종 '+price(p.close)+' · 거래량 '+num(p.volume,0)+' · RSI '+num(p.rsi,1)+' · 이평: '+trendLabel[p.trend]+(p===visible&&!options.compact?structureText:'');signalInfo.textContent=(eventRows.get(p.asOf)||[]).map(e=>(e.provisional?'[잠정] ':'[마감] ')+eventLabel(e.key,e.asOf)+' — '+reason(e.reason)).join(' / ');legend.replaceChildren();for(const l of averages){const span=el('span',l.label+' '+(p[l.key]==null?'자료 부족':price(p[l.key])));span.style.setProperty('--guide-line',l.color);legend.append(span);}}

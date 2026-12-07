@@ -1,7 +1,7 @@
 const namespace = 'http://www.w3.org/2000/svg';
 
 export function priceCrosshair(chart, {left, right, top, bottom, min, max, format,
-  interactive = true, labelWidth = 88, labelGap = 0, fontSize = 11, color = '#a9bdc8', avoidLabel} = {}) {
+  interactive = true, labelWidth = 88, labelGap = 0, fontSize = 11, color = '#a9bdc8', avoidLabels = []} = {}) {
   const width = chart.viewBox.baseVal.width;
   const create = (tag, attributes) => {
     const element = document.createElementNS(namespace, tag);
@@ -28,8 +28,9 @@ export function priceCrosshair(chart, {left, right, top, bottom, min, max, forma
     line.setAttribute('y1', y);
     line.setAttribute('y2', y);
     let labelY = Math.max(top, Math.min(bottom - 22, y - 11));
-    if(avoidLabel&&labelY<avoidLabel.bottom+2&&labelY+22>avoidLabel.top-2){
-      const slots=[avoidLabel.top-24,avoidLabel.bottom+2].filter(at=>at>=top&&at+22<=bottom);
+    if(avoidLabels.length){
+      const slots=[labelY,...avoidLabels.flatMap(box=>[box.top-24,box.bottom+2])].filter(at=>
+        at>=top&&at+22<=bottom&&avoidLabels.every(box=>at>=box.bottom+2||at+22<=box.top-2));
       labelY=slots.sort((a,b)=>Math.abs(a+11-y)-Math.abs(b+11-y))[0];
     }
     background.setAttribute('visibility',labelY==null?'hidden':'inherit');
