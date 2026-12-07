@@ -3,8 +3,9 @@ import{newsDateForBar}from'./stock-news-core.mjs';
 import{reboundCandidate}from'./rebound-candidate-core.mjs';
 import{entryTrigger,ENTRY_KEYS}from'./entry-types.mjs';
 import{formatPrice,formatTarget,formatPriceReason,displayPrice,priceDistancePct}from'./price-display.mjs';
-import{chartPriceSummary,chartAxisPrices}from'./chart-price.mjs';
+import{activeChartPremarket,chartPriceSummary,chartAxisPrices}from'./chart-price.mjs';
 import{drawAxisPrices}from'./chart-axis-price.js';
+import{premarketCandles,premarketPane,drawPremarketCandles}from'./chart-premarket-candles.js';
 import{viewWindow,setWindow,zoomWindow,scalePrice,chartPaneLayout,volumeFractionAt,chartHorizontalLayout,timeframeWindow,cursorBar}from'./chart-viewport.mjs';
 import{SHORT_FRAMES}from'./intraday-feed.mjs';
 import{chartWeekStart}from'./chart-weekly.mjs';
@@ -243,10 +244,16 @@ export function guideView(data,options={}){
   const detail=chartDetail(scroll,plot);
   const currentTriangle=frames.at(-1).pattern?.triangle,triangle=(currentTriangle?.state!=='failed'?currentTriangle:null)||frames.findLast(f=>f.pattern?.triangleSignal)?.pattern.triangle,projected=enabled.patterns&&view.follow&&triangle&&triangle.state!=='failed'?Math.min(30,Math.max(0,Math.ceil(triangle.apex-(window.end-1)))):0;
   const crossingRoom=showStructureCrossings(display)?Math.max(0,...(model?.crossings||[]).map(h=>h.index-window.end+2)):0;
-  const horizontal=chartHorizontalLayout(width,frames.length,Math.max(projected,crossingRoom)),{left,right,step}=horizontal,top=pane.top,bottom=pane.priceBottom,x=i=>left+(i+.5)*step;
+  const premarket=options.display?activeChartPremarket(data):null;
+  const prePane=latestView&&options.mode!=='line'?premarketPane(premarketCandles(premarket,frame.timeframe),width):null;
+  const horizontal=chartHorizontalLayout(width,frames.length,Math.max(projected,crossingRoom),prePane?prePane.reserve+7:0);
+  const {left,right,step}=horizontal,top=pane.top,bottom=pane.priceBottom,x=i=>left+(i+.5)*step;
   const values=[...frames.flatMap(p=>[p.high,p.low,p.close,...averages.map(l=>p[l.key])]),...(enabled.levels?[...(signal?.status==='active'?[signal.entry,signal.initialStop,signal.tp1,signal.tp2]:[])]:[])].filter(v=>Number.isFinite(v)&&v>0);
-  const quotes=options.display?.currentPrice()?chartAxisPrices(data).filter(quote=>latestView||quote.source!=='premarket'):[];
-  if(latestView&&!view.price)values.push(...quotes.map(quote=>quote.price));
+  const quotes=options.display?.currentPrice()?chartAxisPrices(data,undefined,premarket).filter(quote=>latestView||quote.source!=='premarket'):[];
+  if(latestView&&!view.price){
+   values.push(...quotes.map(quote=>quote.price));
+   if(prePane)values.push(...prePane.candles.flatMap(bar=>[bar.low,bar.high]));
+  }
   const visibleLow=Math.min(...values),visibleHigh=Math.max(...values),pad=(visibleHigh-visibleLow||visibleHigh*.01)*.09;
   const nearZones=showStructureZones(display)?(model?.zones||[]).filter(zone=>zone.lower>=visibleLow-pad&&zone.upper<=visibleHigh+pad):[];
   const lo=Math.min(visibleLow,...nearZones.map(zone=>zone.lower)),hi=Math.max(visibleHigh,...nearZones.map(zone=>zone.upper));
@@ -372,6 +379,7 @@ export function guideView(data,options={}){
    grip.append(svg('rect',{x:left,y:rTop-6,width:right-left,height:12,fill:'transparent'}),svg('line',{x1:left,x2:right,y1:rTop,y2:rTop,stroke:'#4a5e76'}));
    grip.style.cursor='ns-resize';grip.onkeydown=e=>{if(!['ArrowUp','ArrowDown','Home'].includes(e.key))return;e.preventDefault();prefs.rsiFraction=e.key==='Home'?.15:Math.max(.08,Math.min(.35,prefs.rsiFraction+(e.key==='ArrowUp'?.02:-.02)));saveRSI();redraw();content.querySelector('[data-rsi-divider]')?.focus({preventScroll:true});};plot.append(grip);
   }
+  if(prePane)drawPremarketCandles(pricePane,defs,prePane,{svg,id:clip.id,detail,right,top,bottom,y,format:price,unit,session:premarket});
   const cursor=svg('line',{'data-chart-cursor':'',x1:x(frames.length-1),x2:x(frames.length-1),y1:top,y2:volBottom,stroke:'#b2c4cf','stroke-width':1,'stroke-dasharray':'2 4','pointer-events':'none',visibility:'hidden','aria-hidden':'true'});plot.append(cursor);
   const quoteFormat=v=>v.toLocaleString('ko-KR',{minimumFractionDigits:data.currency==='USD'?Math.min(2,data.digits??2):0,
    maximumFractionDigits:data.digits??(data.currency==='KRW'||data.currency==='JPY'?0:data.currency==='USD'&&v<1?4:2)});
@@ -386,7 +394,7 @@ export function guideView(data,options={}){
   const axis=svg('rect',{'data-price-axis':'',x:right,y:top,width:width-right,height:bottom-top,fill:'transparent',role:'slider',tabindex:0,'aria-label':'가격 범위 조절. 위아래 드래그 또는 위아래 방향키, Home으로 자동 범위.','aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':50});axis.style.cursor='ns-resize';plot.append(axis);
   const coords=e=>{const rect=plot.getBoundingClientRect();return{x:(e.clientX-rect.left)/rect.width*width,y:(e.clientY-rect.top)/rect.height*height,rect};};
   current={rows:guide.frames,width,height,separator:pane.separator,priceHeight:bottom-top,rect:plot.getBoundingClientRect(),step,window,paneOptions,rsiFraction:prefs.rsiFraction,price:{min,max}};
-  const pick=e=>{if(drag)return;const c=coords(e);if(c.x>=left&&c.x<right&&c.y>=top&&c.y<=volBottom&&!e.target.closest('[data-volume-divider],[data-rsi-divider]'))choose(Math.floor((c.x-left)/step),true,c.y<=bottom?c.y:null);else choose(frames.length-1,false);};plot.onpointermove=pick;plot.onclick=pick;plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')choose(frames.length-1,false);};
+  const pick=e=>{if(drag)return;const c=coords(e);if(c.x>=left&&c.x<(prePane?right-prePane.reserve:right)&&c.y>=top&&c.y<=volBottom&&!e.target.closest('[data-volume-divider],[data-rsi-divider]'))choose(Math.floor((c.x-left)/step),true,c.y<=bottom?c.y:null);else choose(frames.length-1,false);};plot.onpointermove=pick;plot.onclick=pick;plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')choose(frames.length-1,false);};
   if(options.onExpand)plot.ondblclick=e=>{if(!e.target.closest('[data-price-axis],[role=separator],[role=button]'))options.onExpand();};
   plot.onpointerdown=e=>{if(e.button!==0||e.target===axis&&e.pointerType==='touch'&&pointers.size)return;e.preventDefault();const c=coords(e);if(c.x>=left&&c.x<right&&c.y>=top&&c.y<=volBottom&&!e.target.closest('[data-volume-divider],[data-rsi-divider]'))choose(Math.floor((c.x-left)/step),true,c.y<=bottom?c.y:null);else choose(frames.length-1,false);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});section.setPointerCapture(e.pointerId);section.dataset.interacting='true';current.rect=c.rect;
    if(e.target.closest('[data-volume-divider],[data-rsi-divider]'))drag={...current,kind:e.target.closest('[data-rsi-divider]')?'rsi':'volume',x:e.clientX,y:e.clientY};

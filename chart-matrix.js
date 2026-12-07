@@ -2,7 +2,7 @@ import {guideView} from './chart-guide.js';
 import {SHORT_FRAMES} from './intraday-feed.mjs';
 import {seriesTime} from './chart-intraday.js';
 import {auctionComparison,auctionOverview} from './chart-auction.js';
-import {chartAxisPrices} from './chart-price.mjs';
+import {activeChartPremarket,chartAxisPrices} from './chart-price.mjs';
 
 export const matrixOrder=['oneHour','thirtyMinute','fifteenMinute','fiveMinute'];
 const preferences='chart-matrix-sync-v1';
@@ -121,7 +121,8 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
     status.hidden=!status.textContent;
     for(const data of frames){
       const key=data.frame,cell=cells.get(key),dimensions=size(cell),old=cell.data;
-      const quoteKey=showPrice?JSON.stringify(chartAxisPrices(data)):'';
+      const premarket=activeChartPremarket(data);
+      const quoteKey=JSON.stringify([showPrice?chartAxisPrices(data,undefined,premarket):null,premarket?.status,premarket?.candles]);
       cell.data=data;
       if(!cell.view){
         Object.assign(cell,dimensions);

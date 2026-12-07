@@ -9,8 +9,20 @@ export function usSessionHours(date,meta){
 export function usSessionChoice(now=new Date(),meta){const c=sessionClock(now),h=usSessionHours(c.date,meta);return c.time<'04:00'||c.time>=h.regularEnd?'post':'pre';}
 export function parseUsSession(raw,symbol,now=new Date(),session='pre'){
  const r=raw?.chart?.result?.[0],m=r?.meta,q=r?.indicators?.quote?.[0];if(m?.symbol!==symbol||m.currency!=='USD'||m.exchangeTimezoneName!=='America/New_York'||!Array.isArray(r.timestamp)||!q)throw Error('Extended session identity or data mismatch');
- const unique=new Map();for(const[i,ts]of r.timestamp.entries())if(Number.isFinite(ts)&&ts*1000<=now.getTime()+60000&&positive(q.close?.[i]))unique.set(ts,{at:ts*1000,price:q.close[i],...sessionClock(ts*1000)});const rows=[...unique.values()].sort((a,b)=>a.at-b.at),extended=rows.filter(p=>{const h=usSessionHours(p.date,m);return session==='pre'?p.time>=h.preStart&&p.time<h.regularStart:p.time>=h.regularEnd&&p.time<=h.postEnd;});
- if(!extended.length)throw Error('No extended session observations');const date=extended.at(-1).date,h=usSessionHours(date,m),points=extended.filter(p=>p.date===date).map(p=>({at:new Date(p.at).toISOString(),price:p.price})),last=points.at(-1),regular=rows.filter(p=>{const x=usSessionHours(p.date,m);return(session==='pre'?p.date<date:p.date===date)&&p.time>=x.regularStart&&p.time<x.regularEnd;}).at(-1);
+ const unique=new Map();
+ for(const [i,ts] of r.timestamp.entries()){
+  const [open,high,low,close]=[q.open?.[i],q.high?.[i],q.low?.[i],q.close?.[i]];
+  if(!Number.isFinite(ts)||ts*1000>now.getTime()+60000||!positive(close))continue;
+  const candle=session==='pre'&&m.dataGranularity==='5m'&&ts%300===0&&[open,high,low].every(positive)&&
+    low<=Math.min(open,close)&&high>=Math.max(open,close)?{open,high,low,close}:null;
+  unique.set(ts,{at:ts*1000,price:close,candle,...sessionClock(ts*1000)});
+ }
+ const rows=[...unique.values()].sort((a,b)=>a.at-b.at),extended=rows.filter(p=>{const h=usSessionHours(p.date,m);return session==='pre'?p.time>=h.preStart&&p.time<h.regularStart:p.time>=h.regularEnd&&p.time<=h.postEnd;});
+ if(!extended.length)throw Error('No extended session observations');
+ const date=extended.at(-1).date,h=usSessionHours(date,m),sessionRows=extended.filter(p=>p.date===date);
+ const points=sessionRows.map(p=>({at:new Date(p.at).toISOString(),price:p.price})),last=points.at(-1);
+ const candles=session==='pre'?sessionRows.filter(p=>p.candle).map(p=>({at:new Date(p.at).toISOString(),...p.candle})):undefined;
+ const regular=rows.filter(p=>{const x=usSessionHours(p.date,m);return(session==='pre'?p.date<date:p.date===date)&&p.time>=x.regularStart&&p.time<x.regularEnd;}).at(-1);
  // The range's chartPreviousClose is not the close preceding this session.
  let reference=regular?.price??null,referenceAt=regular?new Date(regular.at).toISOString():null;
  if(positive(m.regularMarketPrice)&&Number.isFinite(m.regularMarketTime)){const at=m.regularMarketTime*1000,t=sessionClock(at),end=usSessionHours(t.date,m).regularEnd,minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3));if((session==='pre'?t.date<date:t.date===date)&&t.time>=end&&minutes(t.time)-minutes(end)<=5&&(!regular||at>=regular.at)){reference=m.regularMarketPrice;referenceAt=new Date(at).toISOString();}}
@@ -19,7 +31,7 @@ export function parseUsSession(raw,symbol,now=new Date(),session='pre'){
   const closeDate=sessionClock(referenceAt).date,closeEnd=usSessionHours(closeDate,m).regularEnd,minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3)),distance=minutes(sessionClock(referenceAt).time)-minutes(closeEnd),prior=rows.filter(p=>p.date<closeDate&&p.time>=usSessionHours(p.date,m).regularStart&&p.time<usSessionHours(p.date,m).regularEnd).at(-1),priorKnown=prior&&minutes(usSessionHours(prior.date,m).regularEnd)-minutes(prior.time)<=5,official=Date.parse(referenceAt)===m.regularMarketTime*1000;
   if(distance>=-5&&distance<=5)regularClose={status:'ok',market:'US',symbol,currency:'USD',sessionDate:closeDate,price:reference,asOf:referenceAt,sessionEnd:closeEnd,changePercent:official&&Number.isFinite(m.regularMarketChangePercent)?m.regularMarketChangePercent:priorKnown?(reference/prior.price-1)*100:null,collectedAt:now.toISOString(),source:official?'제공처 정규장 종가':'정규장 마지막 5분봉 종가'};
  }
- return{status:'ok',market:'US',symbol,currency:'USD',session,timezone:'America/New_York',sessionDate:date,sessionStart:start,sessionEnd:end,state:date<current.date?'previous':current.time>=start&&current.time<end?'open':'closed',price:last.price,asOf:last.at,referencePrice:reference,referenceAt,referenceLabel:session==='pre'?'전일 정규장 종가 대비':'당일 정규장 종가 대비',changePercent:reference?100*(last.price/reference-1):null,regularClose,points,intervalMinutes:5,collectedAt:now.toISOString(),source:'https://finance.yahoo.com/quote/'+encodeURIComponent(symbol)+'/chart/'};
+ return{status:'ok',market:'US',symbol,currency:'USD',session,timezone:'America/New_York',sessionDate:date,sessionStart:start,sessionEnd:end,state:date<current.date?'previous':current.time>=start&&current.time<end?'open':'closed',price:last.price,asOf:last.at,referencePrice:reference,referenceAt,referenceLabel:session==='pre'?'전일 정규장 종가 대비':'당일 정규장 종가 대비',changePercent:reference?100*(last.price/reference-1):null,regularClose,points,candles,intervalMinutes:5,collectedAt:now.toISOString(),source:'https://finance.yahoo.com/quote/'+encodeURIComponent(symbol)+'/chart/'};
 }
 export const parsePremarket=(raw,symbol,now=new Date())=>parseUsSession(raw,symbol,now,'pre');
 export async function collectUsSession({market,symbol},fetcher=fetch,now=new Date(),forced){

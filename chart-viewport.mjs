@@ -47,7 +47,7 @@ export function chartPaneLayout(height,fraction=.16,{compact=false,volume=true,r
  return {top,volumeBottom,volumeHeight,separator,priceBottom:separator-(compact?5:10),usable,volumeFraction:volumeHeight/usable,rsiBottom,rsiHeight};
 }
 export function volumeFractionAt(height,separator,options={}){const p=chartPaneLayout(height,.16,options);return clamp((p.volumeBottom-(options.compact?12:28)-separator)/p.usable,(options.compact?12:24)/p.usable,.5);}
-export function chartHorizontalLayout(width,count,projection=0){
- const left=20,right=width-82,span=right-left,padding=clamp(span*.14,40,96),paddingSlots=count*padding/(span-padding),extra=Math.max(paddingSlots,projection);
+export function chartHorizontalLayout(width,count,projection=0,rightRoom=0){
+ const left=20,right=width-82,span=right-left,padding=Math.max(clamp(span*.14,40,96),rightRoom),paddingSlots=count*padding/(span-padding),extra=Math.max(paddingSlots,projection);
  const step=span/(count+extra);return{left,right,step,extra,lastX:left+(count-.5)*step,padding:right-(left+(count-.5)*step)};
 }

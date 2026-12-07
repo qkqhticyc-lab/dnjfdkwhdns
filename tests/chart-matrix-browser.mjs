@@ -210,19 +210,26 @@ try{
       const premarket='[data-premarket-price]';
       const identity={market:'US',symbol:'QQQ',currency:'USD',status:'ok'};
       extendedSession={...identity,session:'pre',state:'open',sessionDate:'2026-12-07',price:98.73,changePercent:.01,
+        intervalMinutes:5,candles:[{at:'2026-12-07T13:15:00Z',open:98.51,high:98.88,low:98.42,close:98.60},
+          {at:'2026-12-07T13:20:00Z',open:98.60,high:99.15,low:98.55,close:98.73}],
         asOf:'2026-12-07T13:20:00Z',regularClose:{...identity,sessionDate:'2026-12-04',price:98.72,asOf:'2026-12-04T21:00:00Z'}};
       await page.clock.fastForward(31000);
       await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-premarket-price]').length===4);
+      assert.deepEqual(await plots.evaluateAll(charts=>charts.map(chart=>chart.querySelectorAll('[data-premarket-candle]').length)),[1,1,1,2]);
       assert.ok(await plots.evaluateAll(charts=>charts.every(chart=>{
         const [a,b]=[...chart.querySelectorAll('[data-current-price-badge]')].map(node=>node.getBoundingClientRect());
         return a&&b&&(a.bottom<=b.top||b.bottom<=a.top);
       })));
+      extendedSession={...extendedSession,candles:[extendedSession.candles[0],{...extendedSession.candles[1],high:102.50}]};
+      await page.clock.fastForward(31000);
+      await page.waitForFunction(()=>[...document.querySelectorAll('.matrix-plot [data-premarket-candle]')].filter(el=>el.getAttribute('aria-label').includes('고 102.50')).length===4);
       extendedSession={...extendedSession,price:170.15,changePercent:72.36,asOf:'2026-12-07T13:24:00Z'};
       await page.clock.fastForward(31000);
       await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-premarket-price][data-price-value="170.15"]').length===4);
       assert.deepEqual(await view(page),before);
       await page.locator('[data-matrix-action=back]').click();
       assert.equal(await plots.first().locator(premarket).count(),0);
+      assert.equal(await plots.first().locator('[data-premarket-candle]').count(),0);
       assert.ok(Number(await plots.first().getAttribute('data-price-max'))<170.15);
       await page.locator('[data-matrix-action=latest]').click();
       assert.equal(await plots.first().locator(premarket).getAttribute('data-price-value'),'170.15');

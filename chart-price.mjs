@@ -48,18 +48,24 @@ function completedBarPrice(data){
   stale:data.status==='stale'||data.frameInfo?.status==='stale',lastClose}:null;
 }
 
-export function chartAxisPrices(data,now=new Date()){
- const base=chartAxisPrice(data),session=data.extendedSession||data.premarket;
+export function activeChartPremarket(data,now=new Date()){
+ const session=data.extendedSession||data.premarket;
  if(data.market!=='US'||session?.session!=='pre'||session.state!=='open'||!['ok','stale'].includes(session.status)||
     session.market!==data.market||session.symbol!==data.symbol||session.currency!==data.currency||
-    !Number.isFinite(session.price)||session.price<=0)return base?[base]:[];
+    !Number.isFinite(session.price)||session.price<=0)return null;
  const at=Date.parse(session.asOf);
- if(!Number.isFinite(at)||at>now.getTime()+60000)return base?[base]:[];
+ if(!Number.isFinite(at)||at>now.getTime()+60000)return null;
  const current=sessionClock(now),traded=sessionClock(at),hours=usSessionHours(current.date);
  if(current.date!==session.sessionDate||traded.date!==current.date||
     current.time<hours.preStart||current.time>=hours.regularStart||
-    traded.time<hours.preStart||traded.time>=hours.regularStart)return base?[base]:[];
- const close=base?.source==='regular-close'&&base.sessionDate<current.date?base:completedBarPrice(data);
+    traded.time<hours.preStart||traded.time>=hours.regularStart)return null;
+ return session;
+}
+
+export function chartAxisPrices(data,now=new Date(),session=activeChartPremarket(data,now)){
+ const base=chartAxisPrice(data);
+ if(!session)return base?[base]:[];
+ const close=base?.source==='regular-close'&&base.sessionDate<session.sessionDate?base:completedBarPrice(data);
  const percent=Number.isFinite(session.changePercent)?session.changePercent:null;
  const pre={source:'premarket',price:session.price,priceDate:session.asOf,percent,direction:direction(percent),
   stale:session.status==='stale'};
