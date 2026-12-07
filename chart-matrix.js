@@ -2,6 +2,7 @@ import {guideView} from './chart-guide.js';
 import {SHORT_FRAMES} from './intraday-feed.mjs';
 import {seriesTime} from './chart-intraday.js';
 import {auctionComparison,auctionOverview} from './chart-auction.js';
+import {chartAxisPrice} from './chart-price.mjs';
 
 export const matrixOrder=['oneHour','thirtyMinute','fifteenMinute','fiveMinute'];
 const preferences='chart-matrix-sync-v1';
@@ -48,10 +49,10 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
   }
   function updateHeader(key){
     const cell=cells.get(key);if(!cell?.data)return;
-    const {trend,signal,outside}=cell.headerData||{};
-    const fromAuction=cell.auctionSummary;
+    const {alignment,structure,event,signal,outside}=cell.headerData||{};
     cell.description.textContent=outside?'선택 구간의 이력 없음':
-      [trend,fromAuction?.signal||signal].filter(Boolean).join(' · ');
+      [alignment&&'이평: '+alignment,structure&&'구조: '+structure,event?.brief||signal].filter(Boolean).join(' | ');
+    cell.description.title=cell.description.textContent;
   }
   function select(key){
     active=key;for(const [k,cell] of cells)cell.card.dataset.active=String(k===key);
@@ -107,10 +108,10 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
   function update(frames,nextOptions){
     currentData=frames;
     full.textContent=document.body.classList.contains('chart-focus')?'전체화면 종료':'전체화면';
-    const flags=nextOptions.display?.flags(),newSettings=lastFlags!==flags;
+    const flags=nextOptions.display?.flags(),newSettings=lastFlags!==flags,showPrice=nextOptions.display?.currentPrice();
     lastFlags=flags;
     options=nextOptions;
-    const overview=options.auction?auctionOverview(frames,{summaryOnly:true}):null;
+    const overview=auctionOverview(frames,{summaryOnly:true});
     const gaps=frames.filter(frame=>frame.frameInfo.gaps).map(frame=>SHORT_FRAMES[frame.frame].label+' '+frame.frameInfo.gaps+'개');
     const delayed=frames.some(frame=>frame.frameInfo.status==='stale');
     const missing=frames.filter(frame=>!frame.bars.length).map(frame=>SHORT_FRAMES[frame.frame].label);
@@ -120,7 +121,9 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
     status.hidden=!status.textContent;
     for(const data of frames){
       const key=data.frame,cell=cells.get(key),dimensions=size(cell),old=cell.data;
-      cell.data=data;cell.auctionSummary=overview?.frames.get(key);
+      const quote=showPrice?chartAxisPrice(data):null;
+      const quoteKey=quote?[quote.source,quote.price,quote.priceDate,quote.direction,quote.stale,quote.lastClose?.price].join('|'):'';
+      cell.data=data;
       if(!cell.view){
         Object.assign(cell,dimensions);
         cell.view=guideView(data,{...dimensions,...options,frame:key,range:'5d',scope:'matrix',compact:true,
@@ -128,12 +131,12 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
           onExpand:()=>toggle(key),onHeader:header=>{cell.headerData=header;updateHeader(key);},
           onInteractionEnd});
         cell.plot.replaceChildren(cell.view);
-      }else if(old?.guide!==data.guide||old?.frameInfo.status!==data.frameInfo.status||newSettings||
+      }else if(old?.guide!==data.guide||old?.frameInfo.status!==data.frameInfo.status||newSettings||cell.quoteKey!==quoteKey||
         cell.mode!==options.mode||cell.auctionEnabled!==!!options.auction||
         cell.metadata!==options.structure?.metadata||cell.paneRevision!==options.paneRevision){
         cell.view.updateChart(data,{mode:options.mode,auction:options.auction,structure:options.structure});
       }
-      cell.mode=options.mode;cell.auctionEnabled=!!options.auction;cell.metadata=options.structure?.metadata;cell.paneRevision=options.paneRevision;
+      cell.quoteKey=quoteKey;cell.mode=options.mode;cell.auctionEnabled=!!options.auction;cell.metadata=options.structure?.metadata;cell.paneRevision=options.paneRevision;
       updateHeader(key);
     }
     if(syncTime){

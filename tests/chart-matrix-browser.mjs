@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {analyzeStrategy} from '../strategy-core.mjs';
+import {analyzeAuction,auctionAt} from '../chart-auction-core.mjs';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const base=process.env.TEST_SITE_URL||'http://127.0.0.1:5183/preview/';
@@ -16,6 +17,21 @@ const plot='.matrix-plot svg[role=img]';
 const firstPlot='.guide-plot-scroll svg[role=img]';
 const order=page=>page.locator('.chart-matrix-card').evaluateAll(cards=>cards.map(card=>card.dataset.frame));
 const view=page=>page.locator(plot).evaluateAll(nodes=>nodes.map(p=>p.dataset.viewEnd));
+const priceLayer='[data-current-price]';
+async function checkPriceLabels(charts,unit){
+  const checks=await charts.evaluateAll(nodes=>nodes.map(svg=>{
+    const group=svg.querySelector('[data-current-price]');
+    if(!group)return null;
+    const badge=group.querySelector('rect'),label=group.querySelector('[data-current-price-label]');
+    const bounds=badge.getBoundingClientRect(),text=label.getBoundingClientRect(),plot=svg.getBoundingClientRect();
+    const overlaps=(a,b)=>a.top<b.bottom&&a.bottom>b.top&&a.left<b.right&&a.right>b.left;
+    return {label:label.textContent,price:Number(group.dataset.priceValue),
+      fits:text.left>=bounds.left&&text.right<=bounds.right&&text.right<=plot.right,
+      clear:[...svg.querySelectorAll('[data-price-tick]')].every(tick=>!overlaps(tick.getBoundingClientRect(),bounds))};
+  }));
+  assert.ok(checks.length&&checks.every(row=>row?.price>0&&row.label.endsWith(' '+unit)&&row.fits&&row.clear),
+    JSON.stringify(checks));
+}
 const matrixToggle=async(page,mobile)=>{
   if(mobile)await page.locator('.chart-tool-menu summary').click();
   await page.locator('#chart-matrix-toggle').click();
@@ -45,13 +61,19 @@ try{
     const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});
     try{
       if(mobile)await page.addInitScript(()=>localStorage.setItem('chart-display-v1',JSON.stringify({selected:'auction'})));
+      let price=99.31;
       await page.route('**/functions/v1/stock-chart?**',route=>route.fulfill({json:{
         market:'US',symbol:'MSFT',currency:'USD',frame:'daily',liveVersion:2,exchange:'NASDAQ',
         guide,bars,collectedAt:new Date().toISOString(),frameInfo:{timeframe:'1d',status:'ok'},
+        quote:{status:'ok',market:'US',symbol:'MSFT',currency:'USD',price,changePercent:price>99?1:-1,asOf:new Date().toISOString(),delayMinutes:0},
       }}));
       await page.goto(new URL('charts.html?market=US&symbol=MSFT&exchange=NASDAQ',base).href);
       const chart=page.locator(firstPlot),picker=page.locator('#chart-display-preset');
       await chart.waitFor();
+      await checkPriceLabels(chart,'USD');
+      assert.match(await chart.locator(priceLayer).getAttribute('aria-label'),/현재가 99.31 USD.*최근 마감봉 종가/);
+      assert.equal(await chart.locator(priceLayer).getAttribute('data-direction'),'up');
+      assert.match(await page.locator('.guide-inspect').textContent(),/이평: .*구조: /);
       assert.equal(await picker.inputValue(),'basic');
       assert.equal(await picker.locator('[value=entry]').count(),0);
       assert.equal(await picker.locator('[value=auction]').count(),0);
@@ -76,8 +98,11 @@ try{
       await page.waitForFunction(()=>window.scrollY>50);
       await page.waitForTimeout(250);
       assert.equal(await height(),before);
+      price=98.72;
       await page.locator('#chart-refresh').click();
       await page.waitForFunction(()=>!document.querySelector('#chart-refresh').disabled);
+      assert.equal(await chart.locator(priceLayer).getAttribute('data-price-value'),'98.72');
+      assert.equal(await chart.locator(priceLayer).getAttribute('data-direction'),'down');
       assert.equal(await height(),before);
       assert.match(await page.locator('.guide-ended-result').textContent(),/종료 수익률 · 봉 가격 기준/);
       assert.doesNotMatch(await page.locator('#chart-dashboard').textContent(),/체결 순서 미확인/);
@@ -88,6 +113,7 @@ try{
       assert.match(await details.textContent(),/지지 매물대.*접촉/s);
       assert.equal(await page.locator('dialog[open]').count(),0);
       await selectPreset(page,'trend',mobile);
+      await checkPriceLabels(chart,'USD');
       assert.equal(await chart.locator('[data-auction-bands]').count(),0);
       const lines=chart.locator('[data-structure-line=horizontal]');
       const captions=chart.locator('[data-structure-line-label=horizontal]');
@@ -119,6 +145,80 @@ try{
     }finally{await page.close();}
   }
   console.log('Default auction overlay, inline chart details, trend labels and triangle breakout geometry verified.');
+  {
+    let seed=30;
+    const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/2**32);
+    const bars=Array.from({length:66},(_,i)=>{
+      const close=i===65?100:100+(random()-.5)*2.8;
+      return {asOf:new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),open:close,close,
+        high:close+.02+random()*.4,low:close-.02-random()*.4,volume:1000};
+    });
+    const {support,resistance}=auctionAt(analyzeAuction(bars,'1d'));
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    try{
+      await page.route('**/functions/v1/stock-chart?**',route=>route.fulfill({json:{
+        market:'US',symbol:'MSFT',currency:'USD',frame:'daily',liveVersion:2,exchange:'NASDAQ',
+        guide:analyzeStrategy(bars),bars,collectedAt:new Date().toISOString(),frameInfo:{timeframe:'1d',status:'ok'},
+      }}));
+      await page.goto(new URL('charts.html?market=US&symbol=MSFT&exchange=NASDAQ',base).href);
+      const chart=page.locator(firstPlot);
+      const band=kind=>chart.locator('[data-auction-zone-kind='+kind+']');
+      const bounds=async kind=>[Number(await band(kind).getAttribute('data-zone-lower')),
+        Number(await band(kind).getAttribute('data-zone-upper'))];
+      assert.deepEqual(await bounds('support'),[support.lower,resistance.lower]);
+      assert.deepEqual(await bounds('mixed'),[resistance.lower,support.upper]);
+      assert.deepEqual(await bounds('resistance'),[support.upper,resistance.upper]);
+      await chart.locator('[data-auction-zone-label]').filter({hasText:'지지·저항 혼재'}).click();
+      assert.match(await page.locator('.guide-chart-detail').textContent(),/원래 지지.*원래 저항.*방향 판단을 보류/s);
+    }finally{await page.close();}
+  }
+  {
+    const page=await browser.newPage({viewport:{width:1366,height:768}});
+    try{
+      const ts=Date.parse('2026-12-04T19:00:00Z')/1000;
+      const series=(minutes,length)=>({sourceThrough:new Date(ts*1000).toISOString(),
+        rows:Array.from({length},(_,i)=>{
+          const end=ts-(length-1-i)*minutes*60;
+          const close=[98.4,99.2,100.1,99.4,98.8,97.9,98][i%7];
+          return [end-minutes*60,end,close,close+.25,close-.25,close,1000,0,0,new Date(end*1000).toISOString().slice(0,10)];
+        })});
+      const payload={schemaVersion:1,status:'ok',market:'US',symbol:'QQQ',currency:'USD',providerSymbol:'QQQ',
+        exchange:'NASDAQ',timezone:'America/New_York',collectedAt:new Date(ts*1000).toISOString(),
+        frames:{daily:series(1440,250),oneHour:series(60,400),thirtyMinute:series(30,400),
+          fifteenMinute:series(15,400),fiveMinute:series(5,600)}};
+      let price=98.72;
+      await page.clock.install();
+      await page.route('**/functions/v1/chart-intraday?**',route=>route.fulfill({json:{...payload,
+        quote:{market:'US',symbol:'QQQ',currency:'USD',status:'ok',price,changePercent:price>99?2:-1,
+          asOf:new Date(ts*1000+(price>99?30000:0)).toISOString()}}}));
+      await page.goto(new URL('charts.html?market=US&symbol=QQQ&exchange=NASDAQ&frame=15m',base).href);
+      await page.locator(firstPlot).waitFor();
+      await matrixToggle(page,false);
+      const plots=page.locator(plot);
+      await checkPriceLabels(plots,'USD');
+      const before=await view(page);
+      price=170.23;
+      await page.clock.fastForward(31000);
+      await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-price-value="170.23"]').length===4);
+      assert.deepEqual(await view(page),before);
+      await checkPriceLabels(plots,'USD');
+      await page.locator('[data-matrix-action=back]').click();
+      assert.equal(await plots.first().locator(priceLayer).count(),0);
+      assert.ok(Number(await plots.first().getAttribute('data-price-max'))<170.23);
+      await page.locator('[data-matrix-action=latest]').click();
+      assert.equal(await plots.first().locator(priceLayer).getAttribute('data-price-value'),'170.23');
+      const preset=await page.locator('#chart-display-preset').inputValue();
+      await page.locator('[data-matrix-fullscreen]').click();
+      await page.locator('[data-workspace-open=settings]').click();
+      await page.locator('[data-display-toggle=currentPrice]').uncheck();
+      assert.equal(await page.locator('.matrix-plot '+priceLayer).count(),0);
+      assert.equal(await page.locator('#chart-display-preset').inputValue(),preset);
+      await page.locator('[data-display-toggle=currentPrice]').check();
+      await page.keyboard.press('Escape');
+      await checkPriceLabels(plots,'USD');
+    }finally{await page.close();}
+  }
+  console.log('Quote-only matrix refresh, historical axis, and preset-independent price visibility verified.');
   for(const [symbol,query,frame] of symbols){
     for(const mobile of [false,true]){
       const page=await browser.newPage({viewport:{width:mobile?390:1366,height:mobile?844:768},hasTouch:mobile,isMobile:mobile});
@@ -127,6 +227,8 @@ try{
       try {
         await page.locator(firstPlot).waitFor({timeout:24000});
         const instruments=['NQ=F','BTC'].includes(symbol);
+        const unit=symbol==='NQ=F'?'pt':symbol==='삼성전자'?'KRW':'USD';
+        await checkPriceLabels(page.locator(firstPlot),unit);
         assert.match(await page.locator('#chart-latest-price').textContent(),instruments&&symbol==='NQ=F'?/pt/:/USD|KRW/);
         if(symbol==='NQ=F')assert.match(await page.locator('.guide-entry-review').textContent(),/분석 기준가 [\d,.]+ pt/);
         const averages=await page.locator(firstPlot+' [data-guide-line]').evaluateAll(nodes=>nodes.map(n=>n.dataset.guideLine));
@@ -134,6 +236,11 @@ try{
         assert.ok(!averages.includes('ema8'));
         await page.getByRole('button',{name:frame,exact:true}).click();
         await page.locator(firstPlot).waitFor({timeout:24000});
+        await checkPriceLabels(page.locator(firstPlot),unit);
+        await page.locator('#chart-expand').click();
+        await page.waitForFunction(()=>document.body.classList.contains('chart-focus'));
+        await checkPriceLabels(page.locator(firstPlot),unit);
+        await page.locator('#chart-expand').click();
         await matrixToggle(page,mobile);
         assert.deepEqual(await order(page),frames);
         assert.equal(await page.locator('.guide-tabs').count(),0);
@@ -151,9 +258,13 @@ try{
           if(symbol==='삼성전자')await page.screenshot({path:'outputs/chart-matrix-desktop.png'});
         }
         assert.equal(await page.locator('[data-auction-bands]').count(),4);
+        await checkPriceLabels(page.locator(plot),unit);
+        for(const heading of await page.locator('.matrix-card-signal').allTextContents())assert.match(heading,/이평: .*구조: /);
         await page.getByRole('button',{name:'시간봉 요약·검증'}).click();
         const dialog=page.getByRole('dialog',{name:'다중 시간봉 분석'});
         assert.equal(await dialog.locator('.auction-overview-grid p').count(),4);
+        for(const kind of ['alignment','structure','event','confirmation'])
+          assert.equal(await dialog.locator('[data-auction-readout='+kind+']').count(),4);
         if(symbol==='NQ=F'){
           assert.ok(!(await dialog.textContent()).includes('USD'));
           assert.match(await page.locator('.matrix-status').textContent(),/원본 누락/);

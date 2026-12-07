@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import{chartPriceSummary,normalizeChartQuote}from'../chart-price.mjs';
+import{chartAxisPrice,chartPriceSummary,normalizeChartQuote}from'../chart-price.mjs';
 import {INDICATORS,normalizeHistory,indicatorFromHistory,chartSymbols,collectStockChart,collectIndicators} from '../quotes-core.mjs';
 const history=(symbol,close=[4.7,4.9,5,4.94])=>({chart:{result:[{meta:{symbol,exchangeTimezoneName:'America/New_York'},timestamp:['20260730','20260930','20261029','20261030'].map(d=>Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6)+'T15:00:00Z')/1000),indicators:{quote:[{open:[...close],high:[...close],low:[...close],close:[...close],volume:[null,0,100,200]}]}}]}});
 test('chart header uses the official quote comparison instead of a different historical daily-price basis',()=>{
@@ -8,6 +8,22 @@ test('chart header uses the official quote comparison instead of a different his
  const up=chartPriceSummary(sample);assert.equal(up.direction,'up');assert.equal(up.percent,2.22);assert.equal(up.price,230000);assert.equal(up.priceDate,raw.localTradedAt);assert.equal(chartPriceSummary({...sample,quote:{...quote,changePercent:-5}}).direction,'down');assert.equal(chartPriceSummary({...sample,quote:{...quote,changePercent:0}}).direction,'flat');
  for(const q of[undefined,{...quote,status:'unavailable'},{...quote,currency:'USD'},{...quote,symbol:'000660'}])assert.equal(chartPriceSummary({...sample,quote:q}).percent,null);
  assert.equal(chartPriceSummary({bars:[]}),null);assert.equal(normalizeChartQuote({...raw,fluctuationsRatio:null},identity).changePercent,null);assert.equal(normalizeChartQuote({...raw,fluctuationsRatio:'1.23',compareToPreviousPrice:{code:'5'}},identity).changePercent,-1.23);assert.throws(()=>normalizeChartQuote({...raw,itemCode:'000660'},identity),/identity/);assert.throws(()=>normalizeChartQuote({...raw,closePrice:0},identity),/Invalid/);
+});
+test('axis quote distinguishes the official comparison, regular close and completed bar fallback',()=>{
+ const identity={market:'KR',symbol:'005930',currency:'KRW'},asOf='2026-11-02T06:30:00Z';
+ const quote={...identity,status:'ok',price:230000,changePercent:2.22,asOf};
+ const lastClose={price:229000,at:'2026-11-02'};
+ const bars=[{date:lastClose.at,close:lastClose.price},{date:'2026-11-03',close:231000,provisional:true}];
+ const data={...identity,quote,bars};
+ assert.equal(chartAxisPrice(data).price,230000);
+ assert.equal(chartAxisPrice(data).direction,'up');
+ assert.deepEqual(chartAxisPrice(data).lastClose,lastClose);
+ const regularClose={...quote,price:229500,changePercent:-.1,sessionDate:lastClose.at};
+ const closed=chartAxisPrice({...data,regularClose,extendedSession:{price:234000}});
+ assert.deepEqual([closed.source,closed.price,closed.direction],['regular-close',229500,'down']);
+ const fallback=chartAxisPrice({...data,quote:null,frameInfo:{status:'stale'}});
+ assert.deepEqual([fallback.source,fallback.price,fallback.direction,fallback.stale],['bar-close',229000,'unknown',true]);
+ assert.equal(chartAxisPrice({...data,quote:null,bars:bars.slice(1)}),null);
 });
 test('requested twelve indicators retain exact order, yield percent/bp and commodity units',()=>{
  assert.deepEqual(INDICATORS.map(i=>i.id),['us10y','kospi','kosdaq','nasdaq','dow','sp500','vix','wti','brent','gold','silver','copper']);const h=normalizeHistory(history('^TNX'),'^TNX'),i=indicatorFromHistory(INDICATORS[0],h);assert.equal(i.price,4.94);assert.ok(Math.abs(i.bp+6)<1e-10);assert.ok(Math.abs(i.changePercent+1.2)<1e-10);assert.equal(i.unit,'%');assert.equal(i.periods[1].label,'1개월');assert.equal(INDICATORS.at(-1).unit,'USD/파운드');

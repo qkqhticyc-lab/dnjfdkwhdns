@@ -3,6 +3,37 @@ import test from 'node:test';
 import {analyzeAuction,auctionAt,auctionMetrics,auctionOutcomes} from '../chart-auction-core.mjs';
 import {aggregateIntradaySeries,chartSeriesSymbols,parseIntradaySource,parseKrxFiveMinute,decodeSeries,NQ_CHART} from '../intraday-feed.mjs';
 import {chartInstrument,findChartInstruments} from '../chart-instruments.mjs';
+import {splitAuctionZones,structureStatus} from '../chart-auction.js';
+
+test('auction shading partitions partial, contained and identical zones without altering detected ranges',()=>{
+  const support={lower:26786.45,upper:26851.55,startAt:'2026-12-04T12:00:00Z'};
+  const resistance={lower:26822.20,upper:26873.55,startAt:'2026-12-04T13:00:00Z'};
+  const partial=splitAuctionZones(support,resistance);
+  assert.deepEqual(partial,{support:[{...support,upper:26822.20}],resistance:[{...resistance,lower:26851.55}],
+    mixed:{lower:26822.20,upper:26851.55,startAt:resistance.startAt}});
+  const outer={lower:97,upper:106},inner={lower:99,upper:102};
+  for(const [first,second,key] of [[outer,inner,'support'],[inner,outer,'resistance']]){
+    const zones=splitAuctionZones(first,second);
+    assert.deepEqual(zones[key],[{lower:97,upper:99},{lower:102,upper:106}]);
+    assert.deepEqual(zones[key==='support'?'resistance':'support'],[]);
+    assert.deepEqual([zones.mixed.lower,zones.mixed.upper],[99,102]);
+  }
+  const identical=splitAuctionZones(inner,inner);
+  assert.deepEqual([identical.support,identical.resistance],[[],[]]);
+  assert.deepEqual([identical.mixed.lower,identical.mixed.upper],[99,102]);
+  assert.equal(support.upper,26851.55);
+  assert.equal(resistance.lower,26822.20);
+  for(const other of [{lower:102,upper:103},{lower:103,upper:104},null])
+    assert.deepEqual(splitAuctionZones(inner,other),{support:[inner],resistance:other?[other]:[],mixed:null});
+});
+
+test('event readout keeps the structural trend and pending versus confirmed states separate',()=>{
+  const state={trend:'flat',current:{type:'bearTrap',side:'up',state:'candidate'}};
+  assert.deepEqual(structureStatus(state),{structure:'횡보',event:{name:'베어트랩',status:'후속 마감 대기',brief:'베어트랩 후보'}});
+  assert.equal(structureStatus({...state,current:{...state.current,state:'confirmed'}}).event.status,'마감 확인');
+  assert.equal(structureStatus({trend:'transition',provisional:{side:'down'}}).event.status,'진행 봉 후보');
+  assert.deepEqual(structureStatus(null),{structure:'판단 보류',event:null});
+});
 
 const fixture=()=>[
   ...Array.from({length:42},(_,i)=>[98.4,99.2,100.1,99.4,98.8,97.9,98][i%7]),

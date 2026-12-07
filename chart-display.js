@@ -14,10 +14,11 @@ const labels={volume:'거래량',rsi:'RSI',patterns:'삼각수렴·박스',signa
   channels:'추세 채널',horizontal:'지지·저항',fibonacci:'피보나치',zones:'핵심 타점'};
 const elem=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
 export function initChartDisplay(change){
-  let selected='basic',custom={...common};
+  let selected='basic',custom={...common},currentPrice=true;
   try{
     const saved=JSON.parse(localStorage.getItem(key)||'null');
     const legacy=JSON.parse(localStorage.getItem('chart-structure-options-v1')||'null');
+    currentPrice=saved?.currentPrice!==false;
     if(['entry','auction'].includes(saved?.selected))selected='basic';
     else if(saved&&Object.hasOwn(presets,saved.selected))selected=saved.selected;
     else if(legacy&&typeof legacy==='object'){
@@ -36,7 +37,7 @@ export function initChartDisplay(change){
   choice.value=selected;
   function update(){
     choice.value=selected;
-    try{localStorage.setItem(key,JSON.stringify({selected,custom}));}catch{}
+    try{localStorage.setItem(key,JSON.stringify({selected,custom,currentPrice}));}catch{}
     change();
   }
   function select(name){if(!Object.hasOwn(presets,name))return;selected=name;update();}
@@ -50,7 +51,11 @@ export function initChartDisplay(change){
       input.onchange=()=>{custom={...flags(),[name]:input.checked};selected='custom';update();};
       row.append(input,document.createTextNode(label));field.append(row);
     }
+    const row=elem('label'),input=elem('input');
+    input.type='checkbox';input.checked=currentPrice;input.dataset.displayToggle='currentPrice';
+    input.onchange=()=>{currentPrice=input.checked;update();};
+    row.append(input,document.createTextNode('현재가 표시'));field.append(row);
     return field;
   }
-  return {flags,choice,controls};
+  return {flags,choice,controls,currentPrice:()=>currentPrice};
 }

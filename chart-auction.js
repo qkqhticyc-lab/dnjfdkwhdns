@@ -1,7 +1,7 @@
 import {analyzeAuction,auctionAt,auctionMetrics,auctionOutcomes,AUCTION_VERSION} from './chart-auction-core.mjs';
 
 const trendText={up:'상승',down:'하락',flat:'횡보',transition:'전환 중',unknown:'판단 보류'};
-const statusText={candidate:'후속 마감 대기',confirmed:'종가 확인',retest:'재시험',valid:'재시험 유효',invalid:'무효',target:'목표 구간 도달',expired:'관찰 만료'};
+const statusText={candidate:'후속 마감 대기',confirmed:'마감 확인',retest:'재시험 확인',valid:'재시험 유효',invalid:'무효화',target:'목표 구간 도달',expired:'관찰 만료'};
 const typeText={bullTrap:'불트랩',bearTrap:'베어트랩'};
 const colors={up:'#59d6ad',down:'#ff7e87',pending:'#f1c86e',neutral:'#96b4c5'};
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -18,6 +18,29 @@ function modelFor(rows,timeframe){
   const cached=models.get(rows);
   if(!cached.has(timeframe))cached.set(timeframe,analyzeAuction(rows,timeframe));
   return cached.get(timeframe);
+}
+export const maAlignment={up:'상승 정렬',down:'하락 정렬',mixed:'혼조',insufficient:'자료 부족'};
+
+export function chartStructureReadout(data,asOf,latest){
+  if(!data.bars?.length||!data.frameInfo?.timeframe)return null;
+  const cut=latest?Infinity:Date.parse(data.bars.find(bar=>(bar.asOf||bar.date)===asOf)?.end||asOf);
+  return auctionAt(modelFor(data.bars,data.frameInfo.timeframe),cut);
+}
+
+export function structureStatus(state){
+  const current=state?.current;
+  const pending=state?.provisional,absorption=state?.absorption?.length===1?state.absorption[0]:null;
+  let event=null;
+  if(current){
+    const status=statusText[current.state],trap=Object.hasOwn(typeText,current.type);
+    event={name:title(current),status,brief:current.state==='candidate'&&trap?
+      title(current)+' 후보':title(current)+' · '+status};
+  }else if(pending||absorption){
+    const point=pending||absorption;
+    const name=pending?title(point):(point.side==='up'?'상방':'하방')+' 매물대 소화';
+    event={name,status:pending?'진행 봉 후보':'후보',brief:name+' · '+(pending?'진행 봉 후보':'후보')};
+  }
+  return {structure:trendText[state?.trend]||trendText.unknown,event};
 }
 
 const storageKey='chart-auction-confirmed-v'+AUCTION_VERSION;
@@ -67,34 +90,50 @@ export function auctionOverview(data,{summaryOnly=false}={}){
     if(!state?.atr)continue;
     const event=state.current,absorption=state.absorption.length===1?state.absorption[0]:null;
     const direction=event?.side||absorption?.side||state.trend,label=labels.get(d.frameInfo.timeframe);
-    const signal=event?title(event)+' · '+statusText[event.state]:
-      absorption?(direction==='up'?'상방':'하방')+' 매물대 소화 후보':null;
-    frames.set(d.frame,{label,signal,state,direction,role:roles[d.frameInfo.timeframe],data:d,
+    const directionBasis=d.frameInfo.timeframe==='60m'?'가격 구조':
+      event?'최신 이벤트 방향 ('+statusText[event.state]+')':absorption?'매물대 소화 후보 방향':'가격 구조';
+    frames.set(d.frame,{state,directionBasis,
       evidence:event?.reasons||absorption?.reasons||[],counter:event?.counter||absorption?.counter||[]});
     if(d.frameInfo.timeframe!=='60m'&&['up','down'].includes(major)&&['up','down'].includes(direction))
       (major===direction?aligned:conflicted).push(label);
   }
-  const text=[aligned.length?'1시간 추세와 일치 '+aligned.join('·'):null,
-    conflicted.length?'1시간 추세와 충돌 '+conflicted.join('·'):null].filter(Boolean).join(' / ')||
-    '시간봉 방향 비교 보류';
-  if(summaryOnly)return {text,frames};
+  const text=[aligned.length?'1시간봉 구조와 일치 '+aligned.join('·'):null,
+    conflicted.length?'1시간봉 구조와 충돌 '+conflicted.join('·'):null].filter(Boolean).join(' / ')||
+    '1시간봉 구조 기준 방향 비교 보류';
+  const basis='하위 봉은 이벤트(후보 포함), 매물대 소화 후보, 가격 구조 순으로 방향을 비교합니다.';
+  if(summaryOnly)return {text:text+' · 하위 봉 이벤트·소화 후보·구조 순'};
   const section=node('section',null,'chart-auction');
-  section.append(node('p',text+' · 각 시간봉의 공통 마감 시점 기준','auction-note'));
+  section.append(node('p',text+' · 공통 마감 시점 기준. '+basis,'auction-note'));
   const grid=node('div',null,'auction-overview-grid');
   for(const frame of data){
     const result=frames.get(frame.frame),key=frame.frameInfo.timeframe,card=node('p');
-    card.append(node('strong',labels.get(key)+' · '+roles[key]),node('br'),
-      document.createTextNode(result?[trendText[result.state.trend],result.signal].filter(Boolean).join(' · '):'자료 부족'));
+    const ma=frame.guide?.frames.findLast(row=>!row.provisional&&time(row)<=cutoff);
+    const readout=structureStatus(result?.state);
+    card.append(node('strong',labels.get(key)+' · '+roles[key]));
+    const row=(label,value,kind)=>{
+      const field=node('span',label+' · '+value);field.dataset.auctionReadout=kind;
+      card.append(node('br'),field);
+    };
+    row('이동평균선 배열',maAlignment[ma?.trend]||maAlignment.insufficient,'alignment');
+    row('가격 구조',readout.structure,'structure');
+    row('최신 이벤트',readout.event?.name||(result?'없음':'판단 보류'),'event');
+    row('확인 상태',readout.event?.status||'—','confirmation');
     if(result){
       const {support,resistance}=result.state,f=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:frame.digits??2});
       const range=z=>z?f.format(z.lower)+'–'+f.format(z.upper)+' '+(frame.unit||frame.currency):'미확인';
+      const maValues=[ma?.close,ma?.ema8,ma?.ema14,ma?.ema21,ma?.ema55];
+      if(maValues.every(Number.isFinite))row('종가 / EMA8·14·21·55',maValues.map(v=>f.format(v)).join(' / '),'ma-values');
+      row('방향 비교에 사용',result.directionBasis,'comparison');
       card.append(node('br'),document.createTextNode('지지 '+range(support)+' / 저항 '+range(resistance)));
-      if(result.evidence[0])card.append(node('br'),document.createTextNode(result.evidence[0]));
-      if(result.counter[0])card.append(node('br'),document.createTextNode('검토 · '+result.counter[0]));
+      if(result.evidence.length)row('이벤트 근거',result.evidence.slice(0,2).join(' / '),'event-evidence');
+      if(result.counter[0])row('반대·미확인 근거',result.counter[0],'counter');
     }
     grid.append(card);
   }
-  section.append(grid,node('p','가격과 봉별 거래량으로 추정합니다. 실제 체결 가격별 볼륨 프로파일은 제공되지 않습니다.','auction-note'));
+  section.append(grid,
+    node('p','이동평균선 배열은 종가·EMA8·EMA14·EMA21·EMA55의 순서를 봅니다. 모두 높은 순이면 상승 정렬, 모두 낮은 순이면 하락 정렬입니다.','auction-note'),
+    node('p','가격 구조는 연속 마감봉 25개에서 8봉·20봉 평균 종가, 이전 20봉 평균과의 변화, 종가의 위치를 봉 변동폭과 비교합니다.','auction-note'),
+    node('p','이벤트와 확인 상태에는 돌파·이탈 이후의 마감과 재시험 경과를 표시합니다. 매물대 소화는 가격과 봉별 거래량으로 추정합니다.','auction-note'));
   return section;
 }
 
@@ -146,6 +185,22 @@ function matchingContext(input,cutoff,direction){
   });
 }
 
+function outsideZone(zone,mixed){
+  if(!zone)return [];
+  if(!mixed||zone.lower>=mixed.upper||zone.upper<=mixed.lower)return [zone];
+  const parts=[];
+  if(zone.lower<mixed.lower)parts.push({...zone,upper:mixed.lower});
+  if(zone.upper>mixed.upper)parts.push({...zone,lower:mixed.upper});
+  return parts;
+}
+
+export function splitAuctionZones(support,resistance){
+  const lower=Math.max(support?.lower??Infinity,resistance?.lower??Infinity);
+  const upper=Math.min(support?.upper??-Infinity,resistance?.upper??-Infinity);
+  const mixed=lower<upper?{lower,upper,startAt:[support.startAt,resistance.startAt].filter(Boolean).sort().at(-1)}:null;
+  return {support:outsideZone(support,mixed),resistance:outsideZone(resistance,mixed),mixed};
+}
+
 export function renderAuction(input,{frames,atLatest,format,when,currency,compact,detail,plot,layer,x,y,left,right,top,bottom,reserveLabel}){
   const cut=atLatest?Infinity:Date.parse(input.model.bars.find(p=>p.asOf===frames.at(-1).asOf)?.end||frames.at(-1).asOf);
   const summary=auctionAt(input.model,cut),panel=node('section',null,'chart-auction');
@@ -156,18 +211,21 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
     return panel;
   }
   const {current,absorption,support,resistance,provisional}=summary;
+  const zones=splitAuctionZones(support,resistance);
   const direction=absorption.length===1?absorption[0].side:null;
   const range=z=>z?format(z.lower)+' ~ '+format(z.upper):'판단 보류';
-  const phase=current?title(current)+' · '+statusText[current.state]:'판단 보류';
+  const readout=structureStatus(summary);
   const dataTime=when(summary.at),rows=node('dl',null,'auction-overview');
   for(const [key,value] of [
-    ['마감 기준',dataTime+' · '+labels.get(input.model.timeframe)],['현재 추세',trendText[summary.trend]],
+    ['마감 기준',dataTime+' · '+labels.get(input.model.timeframe)],['가격 구조',readout.structure],
     ['매물대 소화',direction?(direction==='up'?'상방 후보':'하방 후보'):'불명확'],
-    ['현재 신호',phase],['지지 구간',range(support)+' '+currency],['저항 구간',range(resistance)+' '+currency]
+    ['최신 이벤트',readout.event?.name||'없음'],['확인 상태',readout.event?.status||'—'],
+    ['지지 구간',range(support)+' '+currency],['저항 구간',range(resistance)+' '+currency]
   ])rows.append(node('dt',key),node('dd',value));
+  if(zones.mixed)rows.append(node('dt','지지·저항 혼재'),node('dd',range(zones.mixed)+' '+currency+' · 방향 판단 보류'));
   panel.append(rows);
   const comparisons=matchingContext(input,cut,current?.side||direction||(summary.trend==='up'||summary.trend==='down'?summary.trend:null));
-  if(comparisons.length)panel.append(node('p',comparisons.join(' / '),'auction-note'));
+  if(comparisons.length)panel.append(node('p','상위 봉 가격 구조 vs 현재 '+(current?'이벤트 방향':direction?'소화 후보 방향':'가격 구조')+' · '+comparisons.join(' / '),'auction-note'));
   const summaryDetail=node('div',null,'auction-detail');
   summaryDetail.setAttribute('aria-live','polite');
   function explain(value){
@@ -175,6 +233,9 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
     const {zone,side}=value,key=value.state?title(value)+' · '+statusText[value.state]:value.label;
     const test=zone&&side?(side==='up'?'상단 ': '하단 ')+format(side==='up'?zone.upper:zone.lower)+' 바깥 종가와 후속 구조 확인':null;
     detail.replaceChildren(node('strong',key),node('p',range(zone)+' '+currency+(zone?.touches?.length?' · 접촉 '+zone.touches.length+'회':'')));
+    if(value.drawZone&&value.drawZone!==zone)detail.append(node('p','표시 범위 '+range(value.drawZone)+' '+currency));
+    if(value.kind==='mixed')detail.append(node('p','원래 지지 '+range(support)+' '+currency),
+      node('p','원래 저항 '+range(resistance)+' '+currency));
     if(side)detail.append(node('p','방향 · '+(side==='up'?'상방':'하방')));
     if(value.at)detail.append(node('p','발생 '+when(value.at)+' · '+labels.get(input.model.timeframe)));
     if(value.reason)detail.append(node('p',value.reason));
@@ -193,29 +254,33 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
   }
   const bands=new Map();
   function band(value,color){
-    const z=value.zone,upper=Math.max(top,y(z.upper)),lower=Math.min(bottom,y(z.lower));
+    const z=value.drawZone||value.zone,upper=Math.max(top,y(z.upper)),lower=Math.min(bottom,y(z.lower));
     if(lower<=upper)return;
     const start=Math.max(left,x(positions.get(value.startAt||z.startAt)??0)-3);
     const box=svg('rect',{x:start,y:upper,width:Math.max(1,right-start),height:Math.max(2,lower-upper),fill:color,
-      'fill-opacity':.13,stroke:color,'stroke-opacity':.52,'stroke-dasharray':'4 3','data-auction-zone':''});
-    const key=z.lower+':'+z.upper,previous=bands.get(key);
+      'fill-opacity':value.kind==='mixed'?.24:.13,stroke:color,'stroke-opacity':.52,'stroke-dasharray':'4 3','data-auction-zone':'',
+      'data-auction-zone-kind':value.kind||'other','data-zone-lower':z.lower,'data-zone-upper':z.upper});
+    const key=z.lower+':'+z.upper+((zones.mixed&&value.kind)?':'+value.kind:''),previous=bands.get(key);
     const caption=value.chartLabel||value.label;
     const label=previous&&caption.includes('후보')?previous.label.replace(/ · 후보$/,'')+' · 후보':caption;
     interaction(box,value);
     if(previous)previous.box.replaceWith(box);else layer.append(box);
     bands.set(key,{box,value,label,color,upper,lower,start});
   }
-  for(const [zone,label,side] of [[support,'지지 매물대','down'],[resistance,'저항 매물대','up']]){
-    if(!zone)continue;band({zone,label,side},side==='up'?colors.down:colors.up);
+  for(const [kind,zone,label,side] of [['support',support,'지지 매물대','down'],['resistance',resistance,'저항 매물대','up']]){
+    for(const drawZone of zones[kind])band({zone,drawZone,label,side,kind},side==='up'?colors.down:colors.up);
   }
+  const auxiliaryBand=(value,color)=>{
+    for(const drawZone of outsideZone(value.zone,zones.mixed))band({...value,drawZone},color);
+  };
   for(const a of absorption){
     const value={...a,label:(a.side==='up'?'상방':'하방')+' 소화 후보'};
-    band(value,colors.pending);
+    auxiliaryBand(value,colors.pending);
   }
   if(provisional){
     const value={...provisional,label:'진행 봉 · '+(provisional.side==='up'?'상방':'하방')+' 후보',
       chartLabel:'진행 봉 후보',reason:'진행 중인 봉에서 경계를 넘었습니다. 마감 이후 다시 확인합니다.'};
-    band(value,colors.pending);
+    auxiliaryBand(value,colors.pending);
   }
   const merged=new Map(summary.events.map(e=>[e.id+':'+e.state+':'+e.at,e]));
   for(const e of input.archive.values())if(positions.has(e.at)&&Date.parse(e.at)<=cut){
@@ -255,15 +320,18 @@ export function renderAuction(input,{frames,atLatest,format,when,currency,compac
         const value={...current,zone:current.target,state:null,startAt:frames.at(-1).asOf,
           label:'조건부 목표 가격 구간',chartLabel:'목표 구간',
           reason:'재시험을 지킨 경우 다음 '+(current.side==='up'?'저항':'지지')+' 가격대입니다.'};
-        band(value,color);
+        auxiliaryBand(value,color);
       }
     }
   }
+  if(zones.mixed)band({zone:zones.mixed,kind:'mixed',label:'지지·저항 혼재',
+    reason:'지지와 저항이 겹쳐 방향 판단을 보류합니다. 기존 돌파·이탈의 종가 및 재시험 조건을 확인합니다.'},colors.pending);
   const captions=svg('g',{'data-auction-captions':''});
-  for(const {box,value,label,color,upper,lower,start} of bands.values()){
+  const captionOrder=[...bands.values()].sort((a,b)=>Number(b.value.kind==='mixed')-Number(a.value.kind==='mixed'));
+  for(const {box,value,label,color,upper,lower,start} of captionOrder){
     const font=compact?10:11;
     const widthOf=text=>[...text].reduce((width,char)=>width+(char.charCodeAt(0)<128?font*.58:font),0);
-    const withRange=label+'  '+range(value.zone);
+    const withRange=label+'  '+range(value.drawZone||value.zone);
     const caption=!compact&&widthOf(withRange)<right-start-17?withRange:label;
     const middle=(upper+lower)/2;
     const preferred=middle+font*.34;

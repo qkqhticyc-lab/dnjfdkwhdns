@@ -29,3 +29,14 @@ export function chartPriceSummary(data){
 export function retainRegularClose(next,previous){
  if(next?.status==='unavailable'&&['ok','stale'].includes(previous?.status)&&['market','symbol','currency','sessionDate'].every(k=>next[k]&&next[k]===previous[k]))return{...previous,status:'stale'};return next;
 }
+
+// The chart uses the same session precedence as its headline quote. A candle
+// fallback must come from a completed bar and is identified as a close.
+export function chartAxisPrice(data){
+ const summary=chartPriceSummary(data);
+ const last=data?.bars?.findLast(bar=>!bar.provisional&&Number.isFinite(bar.close)&&bar.close>0);
+ const lastClose=last?{price:last.close,at:last.date||last.end||last.asOf}:null;
+ if(summary&&summary.source!=='daily')return{...summary,lastClose};
+ return lastClose?{price:lastClose.price,priceDate:lastClose.at,source:'bar-close',direction:'unknown',
+  stale:data.status==='stale'||data.frameInfo?.status==='stale',lastClose}:null;
+}
