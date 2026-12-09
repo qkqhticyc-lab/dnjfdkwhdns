@@ -1,4 +1,5 @@
 import assert from'node:assert/strict';import{mkdir}from'node:fs/promises';import{analyzeStrategy}from'../strategy-core.mjs';
+const liveRegularDay='2026-11-30';
 const{chromium}=await import(process.env.PLAYWRIGHT_MODULE),base=process.env.TEST_SITE_URL||'http://127.0.0.1:5183/preview/';await mkdir('outputs',{recursive:true});
 const bars=Array.from({length:260},(_,i)=>{const close=100+i*.2+Math.sin(i/7)*2;return{date:new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10),asOf:new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10),open:close-1,high:close+2,low:close-2,close,volume:10000};}),guide=analyzeStrategy(bars),last=bars.at(-1),b=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 try{for(const width of[1366,390,320]){const p=await b.newPage({viewport:{width,height:900},hasTouch:width<600,isMobile:width<600}),errors=[];p.on('pageerror',e=>errors.push(e.message));let extended={status:'not_applicable'},requests=0;await p.route('**/functions/v1/**',async r=>{const u=new URL(r.request().url());if(!u.pathname.endsWith('/stock-chart'))return r.fulfill({json:{status:'unavailable',items:[],dates:[]}});requests++;const market=u.searchParams.get('market'),symbol=u.searchParams.get('symbol'),currency=market==='KR'?'KRW':'USD';await r.fulfill({json:{schemaVersion:1,liveVersion:2,market,symbol,currency,range:'6mo',frame:'daily',name:symbol,exchange:market==='KR'?'코스피':'NASDAQ',timezone:market==='KR'?'Asia/Seoul':'America/New_York',bars,guide,quote:{status:'ok',market,symbol,currency,price:last.close,changePercent:1,asOf:'2026-11-30T06:30:00Z',delayMinutes:0},frameInfo:{status:'ok',gaps:0,sourceThrough:'2026-11-30T06:30:00Z',source:'https://stock.naver.com/',timeframe:'1d',timezone:'UTC'},collectedAt:'2026-11-30T07:00:00Z',extendedSession:extended,regularClose:extended.regularClose}});});
@@ -44,14 +45,10 @@ await p.waitForFunction(()=>!document.querySelector('#chart-refresh').disabled);
 assert.match(await host.locator('h3').textContent(),/미국 프리장/);await checkPriceGutter('USD');
 assert.match(await premarket.getAttribute('aria-label'),/미국 프리장.*08:00 ET.*전일 정규장 종가 대비/);
 assert.equal(await normal.getAttribute('data-price-source'),'regular-close');
-const preCandle=p.locator('#stock-chart [data-premarket-candle]');
-const postCandle=p.locator('#stock-chart [data-afterhours-candle]');
-assert.equal(await preCandle.count(),1);
-assert.equal(await preCandle.locator('rect[stroke-dasharray="2 1"]').count(),1);
-assert.match(await preCandle.getAttribute('aria-label'),/04:00–09:30 ET.*시 .*고 .*저 .*종 /);
-await preCandle.locator('rect[fill^="url"]').click();
-assert.match(await p.locator('.guide-chart-detail').textContent(),/실제 제공 2개/);
-await p.getByRole('button',{name:'차트 상세 닫기'}).click();
+const extendedCandles=p.locator('#stock-chart [data-extended-candle]');
+const regularPlot=p.locator('#stock-chart .guide-plot-scroll svg').first();
+assert.equal(await extendedCandles.count(),0);
+assert.notEqual(await regularPlot.getAttribute('data-view-end'),liveRegularDay);
 const layered=await p.locator('#stock-chart .guide-plot-scroll svg').first().evaluate(plot=>{
  const guides=[...plot.querySelectorAll('[data-current-price-badge]')].map(el=>el.getBoundingClientRect());
  const [a,b]=guides,overlap=(first,second)=>first.top<second.bottom&&first.bottom>second.top;
@@ -63,19 +60,29 @@ extended={...extended,price:regularPrice-1.25,changePercent:-.83,asOf:'2026-11-3
 await refresh();
 assert.equal(Number(await premarket.getAttribute('data-price-value')),regularPrice-1.25);
 assert.equal(await premarket.getAttribute('data-direction'),'down');
-await p.clock.setFixedTime(new Date('2026-11-30T14:30:00Z'));
-await refresh();assert.equal(await premarket.count(),0);assert.equal(await preCandle.count(),1);
+await p.clock.setFixedTime(new Date('2026-11-30T14:35:00Z'));
+const regularBar={...last,date:liveRegularDay,asOf:liveRegularDay,close:regularPrice+1,provisional:true};
+const tradingBars=[...bars,regularBar],tradingGuide=analyzeStrategy(tradingBars);
+await p.route('**/functions/v1/stock-chart?**',route=>route.fulfill({json:{...identity,
+  frame:'daily',exchange:'NASDAQ',liveVersion:2,bars:tradingBars,guide:tradingGuide,
+  frameInfo:{timeframe:'1d',timezone:'America/New_York',status:'ok'},extendedSession:{...extended,regularClose:undefined,state:'closed'},
+  quote:{...identity,price:regularBar.close,changePercent:1,asOf:'2026-11-30T14:35:00Z'},collectedAt:'2026-11-30T14:35:00Z'}}));
+await p.locator('#chart-refresh').click();
+await p.waitForFunction(()=>document.querySelector('#stock-chart svg[data-view-end="2026-11-30"]'));
+assert.equal(await premarket.count(),0);assert.equal(await extendedCandles.count(),0);assert.equal(await host.isVisible(),false);
+assert.equal(await normal.getAttribute('data-price-source'),'quote');
+assert.equal(Number(await normal.getAttribute('data-price-value')),regularBar.close);
+await p.unroute('**/functions/v1/stock-chart?**');
+await p.clock.setFixedTime(new Date('2026-11-30T22:05:00Z'));
 const preHistory={session:'pre',sessionDate:extended.sessionDate,sessionStart:'04:00',sessionEnd:'09:30',candles:extended.candles};
 extended={...extended,history:[preHistory]};
 extended={...extended,status:'unavailable',session:'post'};await refresh();assert.match(await host.locator('h3').textContent(),/미국 애프터장/);assert.doesNotMatch(await host.textContent(),/100 USD|이전 조회 자료/);
-await p.clock.setFixedTime(new Date('2026-11-30T22:05:00Z'));
 const postHistory={session:'post',sessionDate:'2026-11-30',sessionStart:'16:00',sessionEnd:'20:00',
  candles:[{at:'2026-11-30T21:00:00Z',open:103,high:103.5,low:102.75,close:103.25},
  {at:'2026-11-30T22:00:00Z',open:104.5,high:105.25,low:104.25,close:105.25}]};
 extended={...extended,status:'ok',state:'open',price:105.25,changePercent:2.5,asOf:'2026-11-30T22:00:00Z',history:[preHistory,postHistory],referenceLabel:'당일 정규장 종가 대비',regularClose:{status:'ok',market:'US',symbol:'AAPL',currency:'USD',sessionDate:'2026-11-30',sessionEnd:'16:00',price:102.68,changePercent:1.8,asOf:'2026-11-30T21:00:00Z'},points:[{at:'2026-11-30T21:00:00Z',price:103},{at:'2026-11-30T22:00:00Z',price:105.25}]};
 await refresh();
-assert.equal(await preCandle.count(),1);assert.equal(await postCandle.count(),1);
+assert.equal(await extendedCandles.count(),0);
 assert.equal(await p.locator('#stock-chart [data-afterhours-price]').getAttribute('data-price-value'),'105.25');
-assert.ok(Number(await postCandle.getAttribute('data-extended-slot'))>Number(await preCandle.getAttribute('data-extended-slot')));
 assert.match(await p.locator('#chart-latest-price').textContent(),/16:00 정규장 종가102.68 USD/);assert.match(await host.textContent(),/105.25 USD/);assert.match(await host.textContent(),/당일 정규장 종가 대비/);assert.match(await host.locator('h3').textContent(),/16:00–20:00/);await checkPriceGutter('USD');await host.screenshot({path:'outputs/us-post-session-'+width+'.png'});
 extended={...extended,status:'unavailable',sessionDate:'2026-12-01'};await refresh();assert.doesNotMatch(await host.textContent(),/105.25|이전 조회 자료/);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);console.log(JSON.stringify({width,nxt:true,prePostSwitch:true,noCrossSessionStale:true,errors}));await p.close();}}finally{await b.close();}

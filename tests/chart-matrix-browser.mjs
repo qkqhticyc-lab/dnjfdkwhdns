@@ -182,16 +182,16 @@ try{
           const close=[98.4,99.2,100.1,99.4,98.8,97.9,98][i%7];
           return [end-minutes*60,end,close,close+.25,close-.25,close,1000,0,0,new Date(end*1000).toISOString().slice(0,10)];
         })});
-      const payload={schemaVersion:1,status:'ok',market:'US',symbol:'QQQ',currency:'USD',providerSymbol:'QQQ',
+      const payload={schemaVersion:1,status:'ok',market:'US',symbol:'SOXX',currency:'USD',providerSymbol:'SOXX',
         exchange:'NASDAQ',timezone:'America/New_York',collectedAt:new Date(ts*1000).toISOString(),
         frames:{daily:series(1440,250),oneHour:series(60,400),thirtyMinute:series(30,400),
           fifteenMinute:series(15,400),fiveMinute:series(5,600)}};
       let price=98.72,extendedSession;
       await page.clock.install({time:new Date('2026-12-07T13:25:00Z')});
       await page.route('**/functions/v1/chart-intraday?**',route=>route.fulfill({json:{...payload,extendedSession,
-        quote:{market:'US',symbol:'QQQ',currency:'USD',status:'ok',price,changePercent:price>99?2:-1,
+        quote:{market:'US',symbol:'SOXX',currency:'USD',status:'ok',price,changePercent:price>99?2:-1,
           asOf:new Date(ts*1000+(price>99?30000:0)).toISOString()}}}));
-      await page.goto(new URL('charts.html?market=US&symbol=QQQ&exchange=NASDAQ&frame=15m',base).href);
+      await page.goto(new URL('charts.html?market=US&symbol=SOXX&exchange=NASDAQ&frame=15m',base).href);
       await page.locator(firstPlot).waitFor();
       await matrixToggle(page,false);
       const plots=page.locator(plot);
@@ -208,7 +208,7 @@ try{
       await page.locator('[data-matrix-action=latest]').click();
       assert.equal(await plots.first().locator(priceLayer).getAttribute('data-price-value'),'170.23');
       const premarket='[data-premarket-price]';
-      const identity={market:'US',symbol:'QQQ',currency:'USD',status:'ok'};
+      const identity={market:'US',symbol:'SOXX',currency:'USD',status:'ok'};
       extendedSession={...identity,session:'pre',state:'open',sessionDate:'2026-12-07',price:98.73,changePercent:.01,
         intervalMinutes:5,candles:[{at:'2026-12-07T13:15:00Z',open:98.51,high:98.88,low:98.42,close:98.60},
           {at:'2026-12-07T13:20:00Z',open:98.60,high:99.15,low:98.55,close:98.73}],

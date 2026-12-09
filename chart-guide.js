@@ -361,7 +361,7 @@ export function guideView(data,options={}){
    const target=Math.round((count-1)*i/ticks);
    let k=target;while(timeline&&!timeline.atSlot.has(k)&&k>0)k--;
    const item=timeline?.atSlot.get(k),bar=item?.bar;
-   const at=bar?(intraday?new Date(bar.from).toISOString():bar.date):frames[item?.index??k].asOf;
+   const at=bar?new Date(bar.from).toISOString():frames[item?.index??k].asOf;
    plot.append(svg('text',{x:slotX(k),y:height-12,fill:'#b2c4cf','font-size':10,'text-anchor':i===0?'start':i===ticks?'end':'middle'},when(at,frame)));
   }
   if(enabled.signals){const candidates=frames.map((p,i)=>({p,i})).filter(v=>v.p.signals.length),isEntry=p=>{const key=ENTRY_KEYS.find(k=>p.signals.includes(k));return key&&['breakout','pullback','triangle','boxRetest','supportBounce','oversoldBounce'].includes(entryTrigger(guide.frames,indices.get(p.asOf),key).type);},marked=[...candidates.filter(v=>isEntry(v.p)).slice(-(step>8?18:step>4?10:5)).reverse(),...candidates.filter(v=>!isEntry(v.p)&&v.p.signals.includes('pyramid')).slice(-4).reverse(),...candidates.filter(v=>!isEntry(v.p)&&!v.p.signals.includes('pyramid')).slice(-4).reverse()];

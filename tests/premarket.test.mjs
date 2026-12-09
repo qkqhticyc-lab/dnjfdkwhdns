@@ -18,7 +18,7 @@ test('native 5-minute OHLC stays within the premarket session and quote-only row
  assert.deepEqual(bars.map(({bucket,samples})=>[bucket,samples]),[[0,2],[16,1]]);
  assert.deepEqual(bars.map(ohlc),[[101,105,100,104],[104,106,103,105]]);
  assert.deepEqual(aggregateExtendedCandles(session,'4h').map(x=>x.bucket),[0,1]);
- assert.deepEqual(aggregateExtendedCandles(session,'1d').map(ohlc),[[101,106,100,105]]);
+ assert.deepEqual(aggregateExtendedCandles(session,'30m').map(ohlc),[[101,105,100,104],[104,106,103,105]]);
  assert.deepEqual(aggregateExtendedCandles({...session,candles:undefined},'5m'),[]);
 });
 test('the same quote response carries pre and post candles across dates, even while a current session has no quote',async()=>{
@@ -43,7 +43,7 @@ test('extended bars interleave around visible regular and historical bars withou
  const session=(session,sessionDate,times)=>({session,sessionDate,candles:times.map(at=>candle(sessionDate+'T'+at+'Z'))});
  const history=[session('pre','2026-11-30',['14:10','14:20']),
   session('post','2026-11-30',['21:00','21:05']),session('pre','2026-12-01',['14:25'])];
- const identity={market:'US',currency:'USD',symbol:'AAPL'};
+ const identity={market:'US',currency:'USD',symbol:'SOXX'};
  const data={...identity,extendedSession:{...identity,history,intervalMinutes:5}};
  const regular=(date,start,end)=>({sessionDate:date,asOf:date+'T'+end+'Z',start:date+'T'+start+'Z'});
  const friday=regular('2026-11-27','17:55','18:00'),start=regular('2026-11-30','14:30','14:35'),
@@ -56,4 +56,8 @@ test('extended bars interleave around visible regular and historical bars withou
   ['2026-11-30','2026-11-30','2026-11-30','2026-11-30']);
  assert.deepEqual(extendedTimeline([end],data,'5m',{before:start,after:next,latest:false}).candles.map(x=>x.kind),['post','post']);
  assert.equal(extendedTimeline([start],{...data,market:'INDEX'},'5m',{latest:true}),null);
+ for(const frame of ['1d','1w'])assert.equal(extendedTimeline([start,end],data,frame,{latest:true}),null);
+ const equity={...data,symbol:'NVDA',extendedSession:{...data.extendedSession,symbol:'NVDA'}};
+ for(const frame of ['5m','15m','30m','60m','4h','1d','1w'])
+  assert.equal(extendedTimeline([start,end],equity,frame,{latest:true}),null);
 });

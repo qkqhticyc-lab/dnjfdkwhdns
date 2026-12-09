@@ -2,7 +2,8 @@ import {guideView} from './chart-guide.js';
 import {SHORT_FRAMES} from './intraday-feed.mjs';
 import {seriesTime} from './chart-intraday.js';
 import {auctionComparison,auctionOverview} from './chart-auction.js';
-import {activeChartExtended,chartAxisPrices} from './chart-price.mjs';
+import {chartAxisPrices} from './chart-price.mjs';
+import {showsExtendedCandles} from './chart-extended-candles.js';
 
 export const matrixOrder=['oneHour','thirtyMinute','fifteenMinute','fiveMinute'];
 const preferences='chart-matrix-sync-v1';
@@ -120,7 +121,8 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
       missing.length?'조회 불가 '+missing.join(' / '):null,delayed?'이전 자료 표시 중':null].filter(Boolean).join(' · ');
     status.hidden=!status.textContent;
     const history=frames[0]?.extendedSession;
-    const historyKey=JSON.stringify([history?.history||history?.candles,history?.historyStale]);
+    const historyKey=showsExtendedCandles(frames[0],frames[0]?.frameInfo?.timeframe)?
+      JSON.stringify([history?.history||history?.candles,history?.historyStale]):'';
     for(const data of frames){
       const key=data.frame,cell=cells.get(key),dimensions=size(cell),old=cell.data;
       const quoteKey=showPrice?JSON.stringify(chartAxisPrices(data)):'';

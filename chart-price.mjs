@@ -63,6 +63,15 @@ export function activeChartExtended(data,now=new Date()){
  return session;
 }
 
+export function chartExtendedPanelSession(data,now=new Date()){
+ const session=data?.extendedSession||data?.premarket;
+ if(data?.market==='US'&&session?.session==='pre'){
+  const {date,time}=sessionClock(now),{regularStart,regularEnd}=usSessionHours(date);
+  if(time>=regularStart&&time<regularEnd)return {status:'not_applicable'};
+ }
+ return session;
+}
+
 export function chartAxisPrices(data,now=new Date(),session=activeChartExtended(data,now)){
  const base=chartAxisPrice(data);
  if(!session)return base?[base]:[];

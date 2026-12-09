@@ -1,6 +1,7 @@
 import {sessionClock} from './premarket-core.mjs';
 
-const timeframeMinutes={'5m':5,'15m':15,'30m':30,'60m':60,'4h':240,'1d':330,'1w':330};
+const timeframeMinutes={'5m':5,'15m':15,'30m':30,'60m':60,'4h':240};
+const semiconductorEtfs=new Set(['SOXX','SOXL','SOXS','SMH']);
 const minute=60000;
 const clockMinutes=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
 const dateOnly=/^\d{4}-\d{2}-\d{2}$/;
@@ -37,27 +38,26 @@ export function aggregateExtendedCandles(session,timeframe){
 
 const regularTime=row=>Date.parse(row?.end||row?.asOf);
 const regularDate=row=>row?.sessionDate||(dateOnly.test(row?.asOf)?row.asOf:Number.isFinite(regularTime(row))?sessionClock(regularTime(row)).date:null);
-const dailyKey=(date,phase)=>Date.parse(date)+phase;
+export const showsExtendedCandles=(data,timeframe)=>data?.market==='US'&&semiconductorEtfs.has(data.symbol)&&Object.hasOwn(timeframeMinutes,timeframe);
 
 // Only visible positions are merged. The regular rows and their indicator indices stay separate.
 export function extendedTimeline(frames,data,timeframe,{before,after,latest}){
   const session=data.extendedSession||data.premarket;
-  if(data.market!=='US'||session?.market!==data.market||session.symbol!==data.symbol||
+  if(!showsExtendedCandles(data,timeframe)||session?.market!==data.market||session.symbol!==data.symbol||
     session.currency!==data.currency||session.intervalMinutes!==5||!frames.length)return null;
   const history=session.history?.length?session.history:[session];
-  const wide=timeframe==='1d'||timeframe==='1w',first=frames[0],last=frames.at(-1);
+  const first=frames[0],last=frames.at(-1);
   const firstDate=regularDate(first),lastDate=regularDate(last);
   if(!firstDate||!lastDate)return null;
   const afterTime=Date.parse(after?.start||after?.asOf),firstTime=Date.parse(first.start||first.asOf);
   const beforeDate=regularDate(before),afterDate=regularDate(after);
-  const sessions=history.filter(item=>item.sessionDate>=firstDate&&(latest||item.sessionDate<=lastDate)&&
-    (timeframe!=='1w'||latest&&item.sessionDate>=lastDate&&(item.sessionDate!==lastDate||item.session==='post')));
-  const extended=sessions.flatMap(item=>aggregateExtendedCandles(item,timeframe)).filter(bar=>wide||
+  const sessions=history.filter(item=>item.sessionDate>=firstDate&&(latest||item.sessionDate<=lastDate));
+  const extended=sessions.flatMap(item=>aggregateExtendedCandles(item,timeframe)).filter(bar=>
     !(bar.date===firstDate&&beforeDate===firstDate&&bar.from<firstTime||
       !latest&&bar.date===lastDate&&afterDate===lastDate&&bar.from>=afterTime));
   if(!extended.length)return null;
-  const regular=frames.map((row,index)=>({index,order:wide?dailyKey(regularDate(row),1):regularTime(row)}));
-  const merged=[...regular,...extended.map(bar=>({bar,order:wide?dailyKey(bar.date,bar.kind==='pre'?0:2):bar.from}))]
+  const regular=frames.map((row,index)=>({index,order:regularTime(row)}));
+  const merged=[...regular,...extended.map(bar=>({bar,order:bar.from}))]
     .sort((a,b)=>a.order-b.order||Number(Boolean(a.bar))-Number(Boolean(b.bar)));
   const regularSlots=[],atSlot=new Map(),bands=[],candles=[];
   let slot=-1,previous;
