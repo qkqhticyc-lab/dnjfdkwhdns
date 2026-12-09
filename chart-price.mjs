@@ -48,26 +48,28 @@ function completedBarPrice(data){
   stale:data.status==='stale'||data.frameInfo?.status==='stale',lastClose}:null;
 }
 
-export function activeChartPremarket(data,now=new Date()){
+export function activeChartExtended(data,now=new Date()){
  const session=data.extendedSession||data.premarket;
- if(data.market!=='US'||session?.session!=='pre'||session.state!=='open'||!['ok','stale'].includes(session.status)||
+ if(data.market!=='US'||!['pre','post'].includes(session?.session)||session.state!=='open'||!['ok','stale'].includes(session.status)||
     session.market!==data.market||session.symbol!==data.symbol||session.currency!==data.currency||
     !Number.isFinite(session.price)||session.price<=0)return null;
  const at=Date.parse(session.asOf);
  if(!Number.isFinite(at)||at>now.getTime()+60000)return null;
  const current=sessionClock(now),traded=sessionClock(at),hours=usSessionHours(current.date);
+ const pre=session.session==='pre',start=pre?hours.preStart:(session.sessionStart||hours.regularEnd);
+ const end=pre?hours.regularStart:(session.sessionEnd||hours.postEnd);
  if(current.date!==session.sessionDate||traded.date!==current.date||
-    current.time<hours.preStart||current.time>=hours.regularStart||
-    traded.time<hours.preStart||traded.time>=hours.regularStart)return null;
+    current.time<start||current.time>=end||traded.time<start||traded.time>=end)return null;
  return session;
 }
 
-export function chartAxisPrices(data,now=new Date(),session=activeChartPremarket(data,now)){
+export function chartAxisPrices(data,now=new Date(),session=activeChartExtended(data,now)){
  const base=chartAxisPrice(data);
  if(!session)return base?[base]:[];
- const close=base?.source==='regular-close'&&base.sessionDate<session.sessionDate?base:completedBarPrice(data);
+ const pre=session.session==='pre';
+ const close=base?.source==='regular-close'&&(pre?base.sessionDate<session.sessionDate:base.sessionDate===session.sessionDate)?base:completedBarPrice(data);
  const percent=Number.isFinite(session.changePercent)?session.changePercent:null;
- const pre={source:'premarket',price:session.price,priceDate:session.asOf,percent,direction:direction(percent),
+ const extended={source:pre?'premarket':'afterhours',price:session.price,priceDate:session.asOf,percent,direction:direction(percent),
   stale:session.status==='stale'};
- return close?[close,pre]:[pre];
+ return close?[close,extended]:[extended];
 }

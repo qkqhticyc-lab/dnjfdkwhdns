@@ -244,6 +244,15 @@ try{
       await page.keyboard.press('Escape');
       await checkPriceLabels(plots,'USD');
       assert.equal(await page.locator('.matrix-plot '+premarket).count(),4);
+      const prior={session:'post',sessionDate:'2026-12-04',sessionStart:'16:00',sessionEnd:'20:00',
+        candles:[{at:'2026-12-04T21:00:00Z',open:98,high:99,low:97,close:98.5}]};
+      extendedSession={...extendedSession,history:[prior,{session:'pre',sessionDate:extendedSession.sessionDate,candles:extendedSession.candles}]};
+      await page.clock.fastForward(31000);
+      await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-afterhours-candle]').length===4);
+      await page.clock.fastForward(65*60000);
+      await page.waitForFunction(()=>document.querySelectorAll('.matrix-plot [data-premarket-price]').length===0);
+      assert.equal(await page.locator('.matrix-plot [data-premarket-candle]').count(),5);
+      assert.equal(await page.locator('.matrix-plot [data-afterhours-candle]').count(),4);
     }finally{await page.close();}
   }
   console.log('Quote-only and premarket-only matrix refresh, distinct session labels, historical axis and price visibility verified.');

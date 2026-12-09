@@ -37,6 +37,12 @@ export async function collectNxtSession({market,symbol},fetcher=fetch,now=new Da
 export const collectExtendedSession=(request,fetcher=fetch,now=new Date())=>request.market==='US'?collectUsSession(request,fetcher,now):request.market==='KR'?collectNxtSession(request,fetcher,now):Promise.resolve({status:'not_applicable'});
 // Retain observations only inside the same market, symbol, session and trading date.
 export function retainExtendedSession(next,previous){
+ if(next?.market==='US'&&previous?.market==='US'&&next.symbol===previous.symbol&&next.currency===previous.currency&&
+    next.status==='unavailable'&&!next.history?.length&&previous.history?.length)
+  next={...next,history:previous.history,historyStale:true};
  if(!previous||!['ok','stale'].includes(previous.status)||!['ok','unavailable'].includes(next?.status)||!['market','symbol','session','sessionDate'].every(k=>next[k]&&next[k]===previous[k]))return next;
- if(next.status==='unavailable'||Date.parse(next.asOf)<Date.parse(previous.asOf))return{...previous,...(next.regularClose?{regularClose:next.regularClose}:{}),status:'stale',collectedAt:next.collectedAt};return next;
+ if(next.status==='unavailable'||Date.parse(next.asOf)<Date.parse(previous.asOf))return{...previous,
+  ...(next.regularClose?{regularClose:next.regularClose}:{}),
+  ...(next.history?.length?{history:next.history,historyStale:next.historyStale}:{}),
+  status:'stale',collectedAt:next.collectedAt};return next;
 }

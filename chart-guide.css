@@ -53,3 +53,4 @@
 .guide-chart-detail dt{font-weight:700;margin-top:5px}
 .guide-chart-detail dd{margin:0}
 [data-chart-detail]{cursor:pointer}
+.guide-chart-readout .guide-session-caption{margin:3px 0 0;color:#cbd5df;font-size:10px;line-height:1.45}

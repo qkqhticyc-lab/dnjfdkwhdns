@@ -31,13 +31,13 @@ export function clipDrawingSegment(a,b,{left,right,top,bottom}){
 }
 export function projectDrawingLine(line,rows,g,{extend=false}={}){
  const indices=line.points.map(p=>rows.findIndex(r=>Date.parse(r.asOf)===Date.parse(p.at)));if(indices.some(i=>i<0)||indices[0]===indices[1]||!(g.max>g.min))return null;
- let points=line.points.map((p,i)=>({x:g.left+(indices[i]-g.start+.5)*g.step,y:g.bottom-(p.price-g.min)/(g.max-g.min)*(g.bottom-g.top),index:indices[i]}));
+ let points=line.points.map((p,i)=>({x:g.xFor?.(indices[i])??g.left+(indices[i]-g.start+.5)*g.step,y:g.bottom-(p.price-g.min)/(g.max-g.min)*(g.bottom-g.top),index:indices[i]}));
  const ordered=[...points].sort((a,b)=>a.x-b.x),[a,b]=ordered,segment=clipDrawingSegment(a,b,g),end={x:g.right,y:b.y+(g.right-b.x)*(b.y-a.y)/(b.x-a.x)},extension=extend&&b.x<g.right?clipDrawingSegment(b,end,g):null;
  return{segment,extension,handles:points.map((p,index)=>({...p,index,visible:p.x>=g.left&&p.x<=g.right&&p.y>=g.top&&p.y<=g.bottom}))};
 }
 export function drawingAnchor(rows,g,x,y,{snap=true,currency='USD'}={}){
  if(x<g.left||x>g.right||y<g.top||y>g.bottom)return null;
- const index=Math.max(g.start,Math.min(g.end-1,Math.round((x-g.left)/g.step-.5)+g.start)),bar=rows[index];if(!bar)return null;
+ const index=g.indexAt?.(x)??Math.max(g.start,Math.min(g.end-1,Math.round((x-g.left)/g.step-.5)+g.start)),bar=rows[index];if(!bar)return null;
  let price=g.max-(y-g.top)/(g.bottom-g.top)*(g.max-g.min);
  if(snap){const candidates=[bar.high,bar.low].filter(v=>Number.isFinite(v)&&v>0);if(candidates.length)price=candidates.reduce((a,b)=>Math.abs(b-price)<Math.abs(a-price)?b:a);}
  else price=Number(price.toFixed(currency==='KRW'||currency==='JPY'?0:price<1?4:2));

@@ -45,6 +45,7 @@ assert.match(await host.locator('h3').textContent(),/미국 프리장/);await ch
 assert.match(await premarket.getAttribute('aria-label'),/미국 프리장.*08:00 ET.*전일 정규장 종가 대비/);
 assert.equal(await normal.getAttribute('data-price-source'),'regular-close');
 const preCandle=p.locator('#stock-chart [data-premarket-candle]');
+const postCandle=p.locator('#stock-chart [data-afterhours-candle]');
 assert.equal(await preCandle.count(),1);
 assert.equal(await preCandle.locator('rect[stroke-dasharray="2 1"]').count(),1);
 assert.match(await preCandle.getAttribute('aria-label'),/04:00–09:30 ET.*시 .*고 .*저 .*종 /);
@@ -63,7 +64,18 @@ await refresh();
 assert.equal(Number(await premarket.getAttribute('data-price-value')),regularPrice-1.25);
 assert.equal(await premarket.getAttribute('data-direction'),'down');
 await p.clock.setFixedTime(new Date('2026-11-30T14:30:00Z'));
-await refresh();assert.equal(await premarket.count(),0);assert.equal(await preCandle.count(),0);
+await refresh();assert.equal(await premarket.count(),0);assert.equal(await preCandle.count(),1);
+const preHistory={session:'pre',sessionDate:extended.sessionDate,sessionStart:'04:00',sessionEnd:'09:30',candles:extended.candles};
+extended={...extended,history:[preHistory]};
 extended={...extended,status:'unavailable',session:'post'};await refresh();assert.match(await host.locator('h3').textContent(),/미국 애프터장/);assert.doesNotMatch(await host.textContent(),/100 USD|이전 조회 자료/);
-extended={...extended,status:'ok',state:'open',price:105.25,changePercent:2.5,asOf:'2026-11-30T22:00:00Z',referenceLabel:'당일 정규장 종가 대비',regularClose:{status:'ok',market:'US',symbol:'AAPL',currency:'USD',sessionDate:'2026-11-30',sessionEnd:'16:00',price:102.68,changePercent:1.8,asOf:'2026-11-30T21:00:00Z'},points:[{at:'2026-11-30T21:00:00Z',price:103},{at:'2026-11-30T22:00:00Z',price:105.25}]};await refresh();assert.match(await p.locator('#chart-latest-price').textContent(),/16:00 정규장 종가102.68 USD/);assert.match(await host.textContent(),/105.25 USD/);assert.match(await host.textContent(),/당일 정규장 종가 대비/);assert.match(await host.locator('h3').textContent(),/16:00–20:00/);await checkPriceGutter('USD');await host.screenshot({path:'outputs/us-post-session-'+width+'.png'});
+await p.clock.setFixedTime(new Date('2026-11-30T22:05:00Z'));
+const postHistory={session:'post',sessionDate:'2026-11-30',sessionStart:'16:00',sessionEnd:'20:00',
+ candles:[{at:'2026-11-30T21:00:00Z',open:103,high:103.5,low:102.75,close:103.25},
+ {at:'2026-11-30T22:00:00Z',open:104.5,high:105.25,low:104.25,close:105.25}]};
+extended={...extended,status:'ok',state:'open',price:105.25,changePercent:2.5,asOf:'2026-11-30T22:00:00Z',history:[preHistory,postHistory],referenceLabel:'당일 정규장 종가 대비',regularClose:{status:'ok',market:'US',symbol:'AAPL',currency:'USD',sessionDate:'2026-11-30',sessionEnd:'16:00',price:102.68,changePercent:1.8,asOf:'2026-11-30T21:00:00Z'},points:[{at:'2026-11-30T21:00:00Z',price:103},{at:'2026-11-30T22:00:00Z',price:105.25}]};
+await refresh();
+assert.equal(await preCandle.count(),1);assert.equal(await postCandle.count(),1);
+assert.equal(await p.locator('#stock-chart [data-afterhours-price]').getAttribute('data-price-value'),'105.25');
+assert.ok(Number(await postCandle.getAttribute('data-extended-slot'))>Number(await preCandle.getAttribute('data-extended-slot')));
+assert.match(await p.locator('#chart-latest-price').textContent(),/16:00 정규장 종가102.68 USD/);assert.match(await host.textContent(),/105.25 USD/);assert.match(await host.textContent(),/당일 정규장 종가 대비/);assert.match(await host.locator('h3').textContent(),/16:00–20:00/);await checkPriceGutter('USD');await host.screenshot({path:'outputs/us-post-session-'+width+'.png'});
 extended={...extended,status:'unavailable',sessionDate:'2026-12-01'};await refresh();assert.doesNotMatch(await host.textContent(),/105.25|이전 조회 자료/);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);console.log(JSON.stringify({width,nxt:true,prePostSwitch:true,noCrossSessionStale:true,errors}));await p.close();}}finally{await b.close();}
