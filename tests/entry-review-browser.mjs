@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
+import {chartSchedule} from '../chart-schedule.mjs';
 
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE);
 const base = process.env.TEST_SITE_URL || 'http://127.0.0.1:5183/preview/';
 const browser = await chromium.launch({headless: true, executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 const bundle = await build({stdin: {contents: "import {entryReviewCard} from './entry-review.js'; window.renderReview=(frames,options)=>document.querySelector('main').replaceChildren(entryReviewCard(frames,options));", resolveDir: process.cwd()}, bundle: true, write: false, format: 'esm'});
 const css = await readFile('chart-guide.css', 'utf8');
+const scheduledAt=new Date('2026-12-09T12:46:05Z');
+const verified=JSON.parse(await readFile('data/company-events-verified.json','utf8'));
+const schedule=chartSchedule({market:'US',symbol:'AVGO'},null,{items:verified.items.map(event=>({...event,cached:true}))},scheduledAt);
 const sampleFrames = Array.from({length: 221}, (_, index) => {
   const origin = index % 11 === 0, block = Math.floor(index / 11);
   return {asOf: new Date(Date.UTC(2025, 0, index + 1)).toISOString(), open: 100,
@@ -35,6 +39,12 @@ try {
       assert.equal(await page.locator('[data-review-metric=drawdown] strong').textContent(), '25%');
       assert.match(await page.locator('.guide-entry-review').textContent(), /20개 중 10개/);
     }
+    await page.evaluate(({frames,schedule})=>window.renderReview(frames,{currency:'USD',schedule}),{frames:sampleFrames,schedule});
+    const timings=page.locator('.chart-upcoming li');
+    assert.equal(await timings.count(),2);
+    assert.match(await timings.first().textContent(),/실적 발표.*미국 장 마감 후.*06:00 KST 이후 · 시각 미공개/);
+    assert.match(await timings.last().textContent(),/실적 설명회.*미국 장 마감 후.*17:00 ET.*07:00 KST/);
+    assert.equal(Date.parse(await timings.last().locator('.chart-upcoming-korea').getAttribute('datetime')),Date.parse('2026-12-09T22:00:00Z'));
     await page.screenshot({path: 'outputs/entry-review-' + width + '.png'});
     await page.evaluate(frames => window.renderReview(frames.slice(-80), {currency: 'KRW', timeframe: '4h'}), sampleFrames);
     assert.equal(await page.locator('[data-review-metric=loss]').count(), 0);

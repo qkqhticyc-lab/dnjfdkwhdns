@@ -34,7 +34,12 @@ const results=await Promise.all(sources.map(async source=>{
     return [...kept.values()];
   }
 }));
-const items=results.flat().filter(p=>p.date>=today&&p.date<=new Date(+now+16*86400000).toISOString().slice(0,10));
+// Official announcements can specify a session without publishing an exact time or an ICS entry.
+const announcements=verified.items.filter(p=>p.kind==='earnings'&&!p.startsAt&&p.timeSlot&&now-Date.parse(p.checkedAt)<=14*86400000)
+  .map(p=>({...p,cached:true}));
+const windowEnd=new Date(+now+16*86400000).toISOString().slice(0,10);
+const items=[...new Map([...announcements,...results.flat()].filter(p=>p.date>=today&&p.date<=windowEnd)
+  .map(p=>[[p.market,p.symbol,p.date,p.title].join(':'),p])).values()];
 await mkdir('.cache/company-events',{recursive:true});
 await writeFile('.cache/company-events/publish.json',JSON.stringify({schemaVersion:1,collectedAt,items}));
 console.log(JSON.stringify(items.map(({symbol,date,title})=>({symbol,date,title}))));

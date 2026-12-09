@@ -29,6 +29,17 @@
     {
       "market": "US",
       "symbol": "AVGO",
+      "title": "브로드컴 2026 회계연도 4분기",
+      "kind": "earnings",
+      "date": "2026-12-09",
+      "timeSlot": "after-hours",
+      "url": "https://investors.broadcom.com/news-releases/news-release-details/broadcom-inc-announce-fourth-quarter-and-fiscal-year-2026",
+      "startsAt": null,
+      "checkedAt": "2026-12-09T12:46:05Z"
+    },
+    {
+      "market": "US",
+      "symbol": "AVGO",
       "title": "Q4 2026 Broadcom Earnings Conference Call",
       "kind": "earnings",
       "date": "2026-12-09",

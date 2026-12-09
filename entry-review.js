@@ -28,13 +28,22 @@ export function entryReviewCard(frames, {currency, unit = currency, timeframe = 
     section.append(element('h4','종목 일정 · 앞으로 2주'),list);
     for(const event of schedule){
       const row=element('li'),title=element('strong',event.title);
-      const date=element('time',event.date+(event.time?' · '+event.time:''));
-      date.dateTime=event.date;
+      const timing=event.timing;
+      const date=element('time',timing?.eastern||event.date+(event.time?' · '+event.time:''));
+      date.dateTime=event.startsAt||event.date;
       if(/^https:\/\//.test(event.url||'')){
         const source=element('a','출처');source.href=event.url;source.target='_blank';source.rel='noopener noreferrer';
         title.append(document.createTextNode(' '),source);
       }
-      row.append(title,date);list.append(row);
+      row.append(title);
+      if(timing?.sessionLabel)row.append(element('span',timing.sessionLabel,'chart-upcoming-session'));
+      row.append(date);
+      if(timing?.korea){
+        const korea=element(timing.koreaDate?'time':'span',timing.korea,'chart-upcoming-korea');
+        if(timing.koreaDate)korea.dateTime=event.startsAt||timing.koreaDate;
+        row.append(korea);
+      }
+      list.append(row);
     }
     card.append(section);
   }

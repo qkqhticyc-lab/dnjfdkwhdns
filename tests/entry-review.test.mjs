@@ -29,6 +29,34 @@ test('upcoming company page and official UTC calendar preserve conference date, 
   assert.equal(parseCompanyCalendar(ics.replace('BEGIN:VEVENT','BEGIN:VEVENT\nSTATUS:CANCELLED'),source,link).length,0);
 });
 
+test('US chart earnings distinguish release windows and exact call times in ET and KST',()=>{
+ const now=new Date('2026-12-09T12:00Z'),item={market:'US',symbol:'AVGO'},checkedAt=now.toISOString();
+ const earnings={...item,checkedAt,kind:'earnings',date:'2026-12-09'};
+ const release={...earnings,title:'Fiscal Q4',timeSlot:'after-hours'};
+ const call={...earnings,title:'Earnings Conference Call',time:'17:00 ET',startsAt:'2026-12-09T22:00:00Z'};
+ const [scheduledRelease,scheduledCall]=chartSchedule(item,null,{items:[release,call]},now);
+ assert.deepEqual(scheduledRelease.timing,{sessionLabel:'미국 장 마감 후',eastern:'2026-12-09 ET · 시각 미공개',
+  korea:'2026-12-10 · 06:00 KST 이후 · 시각 미공개',koreaDate:'2026-12-10'});
+ assert.deepEqual(scheduledCall.timing,{sessionLabel:'미국 장 마감 후',eastern:'2026-12-09 · 17:00 ET',
+  korea:'2026-12-10 · 07:00 KST',koreaDate:'2026-12-10'});
+});
+
+test('schedule windows respect daylight saving, early close, and an unpublished session',()=>{
+ const now=new Date('2026-07-07T10:00Z'),item={market:'US',symbol:'SAMPLE'};
+ const record={...item,period:'2026-03',announcedOn:'2026-04-10'};
+ const upcoming={period:'2026-06',announcedOn:'2026-07-07',fetchedAt:now.toISOString(),dateBasis:'provider-estimate'};
+ const view=time=>chartSchedule(item,{items:[{...record,upcoming:{...upcoming,time}}]},null,now)[0].timing;
+ assert.equal(view('pre-market').korea,'2026-07-07 · 22:30 KST 전 · 시각 미공개');
+ assert.equal(view('after-hours').korea,'2026-07-08 · 05:00 KST 이후 · 시각 미공개');
+ assert.equal(view(null).korea,'한국 날짜·시각 미확인');
+ const clock=new Date('2026-11-27T14:00Z'),day={...item,date:'2026-11-27',checkedAt:clock.toISOString(),kind:'earnings',title:'Quarterly results'};
+ const [during,after]=chartSchedule(item,null,{items:[{...day,startsAt:'2026-11-27T16:59:00Z'},
+  {...day,startsAt:'2026-11-27T18:30:00Z'}]},clock);
+ assert.equal(during.timing.sessionLabel,'미국 장중');
+ assert.equal(after.timing.sessionLabel,'미국 장 마감 후');
+ assert.equal(after.timing.korea,'2026-11-28 · 03:30 KST');
+});
+
 function samples(count = 20) {
   const frames = [];
   for (let block = 0; block < count; block++) {
