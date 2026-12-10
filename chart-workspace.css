@@ -188,14 +188,14 @@ body.chart-matrix-mode.chart-focus .chart-mobile-dock{bottom:5px}
 .auction-comparison-scroll{overflow:auto}
 .auction-comparison table{border-collapse:collapse;width:100%;white-space:nowrap}
 .auction-comparison th,.auction-comparison td{text-align:left;padding:5px 8px;border-bottom:1px solid #d5e3da}
-.chart-tool-menu{position:relative;flex:none}
+.chart-tool-menu{flex:none}
 .chart-tool-menu[hidden]{display:none}
 .chart-tool-menu>summary{display:grid;place-items:center;cursor:pointer;width:30px;height:32px;background:#fff;border:1px solid #dbe5dd;border-radius:6px;font-size:20px;list-style:none}
 .chart-tool-menu>summary::-webkit-details-marker{display:none}
-.chart-tool-actions{position:absolute;right:0;top:calc(100% + 5px);z-index:12;display:grid;gap:6px;min-width:152px;background:#fff;padding:8px;border:1px solid #d8e6dd;border-radius:9px;box-shadow:0 8px 24px #162f2924}
-.chart-center .chart-tool-actions>button,.chart-center .chart-tool-actions>#chart-range-select{width:100%;max-width:none;min-height:34px;text-align:left;font-size:12px}
+.chart-tool-actions{position:absolute;inset-inline-start:0;top:calc(100% + 5px);z-index:12;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;box-sizing:border-box;width:min(170px,100%);background:#fff;padding:8px;border:1px solid #d8e6dd;border-radius:9px;box-shadow:0 8px 24px #162f2924}
+.chart-center .chart-tool-actions>button,.chart-center .chart-tool-actions>select{width:100%;min-width:0;max-width:none;min-height:34px;text-align:left;font-size:12px}
 @media(max-width:760px){
- .chart-center .chart-controls:has(.chart-tool-menu){flex-wrap:nowrap;gap:4px;margin:6px 8px}
+ .chart-center .chart-controls:has(.chart-tool-menu){position:relative;flex-wrap:nowrap;gap:4px;margin:6px 8px}
  .chart-center .chart-controls>.guide-controls{flex:0 1 auto;flex-wrap:nowrap;gap:4px;margin:0}
  .chart-center .chart-controls .guide-drawing-tools>summary{width:28px;height:32px}
  .chart-center #chart-expand,.chart-center #chart-refresh{width:28px;height:32px}

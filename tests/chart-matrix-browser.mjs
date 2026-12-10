@@ -43,6 +43,25 @@ const selectPreset=async(page,name,mobile)=>{
   await picker.selectOption(name);
   if(mobile&&await picker.isVisible())await page.locator('.chart-tool-menu summary').click();
 };
+async function checkMobileTools(page){
+  const toggle=page.locator('.chart-tool-menu summary'),panel=page.locator('.chart-tool-actions');
+  await toggle.scrollIntoViewIfNeeded();
+  const geometry=()=>page.locator(firstPlot).evaluate(svg=>({
+    left:svg.getBoundingClientRect().left,width:svg.getBoundingClientRect().width,scrollX:window.scrollX
+  }));
+  const before=await geometry();
+  await toggle.tap();
+  const bounds=await panel.evaluate(el=>{
+    const b=el.getBoundingClientRect();
+    const controls=[...el.children].filter(child=>getComputedStyle(child).display!=='none');
+    return {left:b.left,right:b.right,viewport:document.documentElement.clientWidth,
+      fits:controls.every(control=>{const r=control.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right;})};
+  });
+  assert.ok(bounds.left>=0&&bounds.right<=bounds.viewport&&bounds.fits,JSON.stringify(bounds));
+  assert.deepEqual(await geometry(),before);
+  await toggle.press('Escape');
+  assert.equal(await panel.isVisible(),false);
+}
 await mkdir('outputs',{recursive:true});
 try{
   const bars=Array.from({length:63},(_,i)=>{
@@ -120,6 +139,14 @@ try{
       assert.ok(await lines.count()>0&&await lines.count()<=4);
       assert.equal(await lines.count(),await captions.count());
       assert.ok((await captions.allTextContents()).every(text=>/반복 (지지|저항) [\d,.]+/.test(text)));
+      if(mobile){
+        await checkMobileTools(page);
+        await page.setViewportSize({width:320,height:700});
+        await checkMobileTools(page);
+        await page.locator('#chart-expand').click();
+        await page.waitForFunction(()=>document.body.classList.contains('chart-focus'));
+        await checkMobileTools(page);
+      }else assert.equal(await page.locator('.chart-tool-menu').isVisible(),false);
     }finally{await page.close();}
   }
   {
