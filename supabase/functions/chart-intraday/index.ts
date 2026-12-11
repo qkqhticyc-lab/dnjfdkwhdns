@@ -1,12 +1,12 @@
 import {chartSeriesSymbols,collectChartSeries} from '../../../intraday-feed.mjs';
-import {collectExtendedSession} from '../stock-chart/extended-session-core.mjs';
+import {collectExtendedSession,retainExtendedSession} from '../stock-chart/extended-session-core.mjs';
 
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type',
   'Access-Control-Allow-Methods':'GET, OPTIONS'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,
   'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 type Bundle=Awaited<ReturnType<typeof collectChartSeries>>;
-type Snapshot=Bundle&{status:string;extendedSession:unknown};
+type Snapshot=Bundle&{status:string;extendedSession:ReturnType<typeof retainExtendedSession>};
 const cache=new Map<string,{data:Snapshot;expires:number}>();
 const pending=new Map<string,Promise<Snapshot>>();
 
@@ -38,7 +38,7 @@ Deno.serve(async req=>{
       const now=new Date(),fetchSource=shareKrxRequest();
       const [series,session]=await Promise.all([
         collectChartSeries(stock,fetchSource,now),
-        collectExtendedSession(stock,fetchSource,now).catch(()=>null)
+        collectExtendedSession({...stock,historyRange:'1mo'},fetchSource,now).catch(()=>null)
       ]);
       for(const [frame,history] of Object.entries(last?.data.frames||{}) as [string,Bundle['frames'][string]][]){
         const current=series.frames[frame];
@@ -47,7 +47,7 @@ Deno.serve(async req=>{
           series.frames[frame]={...history,stale:true};
         }
       }
-      const data={...series,status:'ok',extendedSession:session};
+      const data={...series,status:'ok',extendedSession:stock.market==='US'?retainExtendedSession(session,last?.data.extendedSession):session};
       cache.delete(key);cache.set(key,{data,expires:Date.now()+27000});
       if(cache.size>18)cache.delete(cache.keys().next().value!);
       return data;

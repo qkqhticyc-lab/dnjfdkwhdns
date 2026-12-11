@@ -279,7 +279,7 @@ export async function collectChartSeries(request,fetcher=fetch,now=new Date()){
       currency:request.currency,price:meta.regularMarketPrice,asOf:iso(cutoff),delayMinutes:delay,
       changePercent}:null;
     return {schemaVersion:1,market:request.market,symbol:request.symbol,currency:request.currency,frames,
-      providerSymbol:symbol,exchange:instrument?.exchange||meta.fullExchangeName||request.exchange||meta.exchangeName,
+      providerSymbol:symbol,instrumentType:meta.instrumentType,exchange:instrument?.exchange||meta.fullExchangeName||request.exchange||meta.exchangeName,
       name:instrument?.name||meta.longName||meta.shortName||request.symbol,quote,timezone:zones[request.market],
       ...(instrument?{unit:instrument.unit,digits:instrument.digits}:{}),
       delayMinutes:delay,collectedAt:now.toISOString(),source:'https://finance.yahoo.com/quote/'+encodeURIComponent(symbol)+'/chart/'};

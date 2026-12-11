@@ -39,7 +39,8 @@ export const collectExtendedSession=(request,fetcher=fetch,now=new Date())=>requ
 export function retainExtendedSession(next,previous){
  if(next?.market==='US'&&previous?.market==='US'&&next.symbol===previous.symbol&&next.currency===previous.currency&&
     next.status==='unavailable'&&!next.history?.length&&previous.history?.length)
-  next={...next,history:previous.history,historyStale:true};
+  next={...next,history:previous.history,historyStale:true,historyRange:previous.historyRange,historyFrom:previous.historyFrom,
+   historyCollectedAt:previous.historyCollectedAt||previous.collectedAt,instrumentType:previous.instrumentType,delayMinutes:previous.delayMinutes};
  if(!previous||!['ok','stale'].includes(previous.status)||!['ok','unavailable'].includes(next?.status)||!['market','symbol','session','sessionDate'].every(k=>next[k]&&next[k]===previous[k]))return next;
  if(next.status==='unavailable'||Date.parse(next.asOf)<Date.parse(previous.asOf))return{...previous,
   ...(next.regularClose?{regularClose:next.regularClose}:{}),

@@ -209,3 +209,20 @@ body.chart-matrix-mode.chart-focus .chart-mobile-dock{bottom:5px}
  .chart-center .chart-controls:has(.chart-tool-menu){gap:3px;margin-inline:5px}
  .chart-center .chart-controls .guide-drawing-tools>summary,.chart-center #chart-expand,.chart-center #chart-refresh,.chart-tool-menu>summary{width:26px}
 }
+
+.chart-session-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:3px 12px 2px}
+.chart-session-tabs button{appearance:none;border:1px solid #314451;border-radius:5px;background:#192733;color:#d6e1e7;padding:3px 9px;min-height:26px;font:600 11px/1.2 system-ui,sans-serif;touch-action:manipulation}
+.chart-session-tabs button:hover{background:#243a47}.chart-session-tabs button[aria-pressed=true]{background:#257562;color:white;border-color:#529982}.chart-session-tabs button:focus-visible{outline:2px solid #8cdbc2;outline-offset:1px}
+.matrix-session-toolbar{background:#101a22;border-radius:6px;margin-bottom:4px}.matrix-session-toolbar[hidden]{display:none}
+.matrix-session-toolbar .chart-session-tabs{padding:5px 8px}
+.chart-session-settings{min-width:0;margin:10px 0 0;padding:8px;border:1px solid #dce7df;border-radius:6px}
+.chart-session-settings legend{font-weight:700;font-size:12px}.chart-session-settings label{display:flex;align-items:center;gap:5px;font-size:11px;margin:5px 0}
+.chart-session-settings select{font:inherit;max-width:100%;padding:2px 4px}.chart-session-settings small{display:block;color:#65766d;font-size:10px;line-height:1.5}
+.chart-session-level-settings:not([hidden]){display:grid;grid-template-columns:1fr 1fr;column-gap:6px}
+.premarket-collapsible>summary{cursor:pointer;position:relative;padding-right:18px;list-style:none}
+.premarket-collapsible>summary::-webkit-details-marker{display:none}
+.premarket-collapsible>summary::after{content:'▾';position:absolute;right:0;top:0;color:#65766d}.premarket-collapsible[open]>summary::after{content:'▴'}
+.premarket-collapsible:not([open])>summary h3{display:inline;margin:0 10px 0 0}
+.premarket-collapsible:not([open]) .premarket-summary{display:inline-flex;gap:2px 9px}
+.premarket-collapsible:not([open]) .premarket-summary strong{font-size:14px}
+@media(max-width:760px){.chart-session-tabs{padding-inline:9px}.chart-session-tabs button{min-height:32px;padding:4px 9px}.premarket-collapsible:not([open]) .premarket-summary small{flex-basis:auto}}

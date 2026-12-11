@@ -6,6 +6,8 @@ import{formatPrice,formatTarget,formatPriceReason,displayPrice,priceDistancePct}
 import{chartPriceSummary,chartAxisPrices}from'./chart-price.mjs';
 import{drawAxisPrices}from'./chart-axis-price.js';
 import{extendedTimeline,drawExtendedCandles}from'./chart-extended-candles.js';
+import{sessionTimeline,sessionPriceLevels,sessionLabel,sessionSnapshotAt,fullSessionIndicators}from'./chart-session-core.mjs';
+import{drawSessionBackground,drawSessionBars,drawSessionLevels,sessionTime}from'./chart-session-ui.js';
 import{viewWindow,setWindow,zoomWindow,scalePrice,chartPaneLayout,volumeFractionAt,chartHorizontalLayout,timeframeWindow,cursorBar}from'./chart-viewport.mjs';
 import{SHORT_FRAMES}from'./intraday-feed.mjs';
 import{chartWeekStart}from'./chart-weekly.mjs';
@@ -65,7 +67,7 @@ export function guideView(data,options={}){
  }
  let auction=options.auction?prepareAuction(data,options.auction.context):null;
  const content=el('div',null,'guide-content');section.append(content);
- const plotShell=()=>{const shell=el('div',null,'guide-plot-scroll');if(tabs)shell.append(tabs);return shell;};
+ const plotShell=()=>{const shell=el('div',null,'guide-plot-scroll');if(tabs)shell.append(tabs);if(options.sessionControls&&!options.compact)shell.append(options.sessionControls());return shell;};
  const viewKey=[data.market,data.symbol,guideFrame,options.scope||'single'].join(':'),stateKey=(options.range||prefs.count)+':'+(options.viewRevision||0);let view=viewStates.get(viewKey);
  if(!view||view.key!==stateKey){view={key:stateKey,count:0,follow:true,startAt:null,price:null};if(viewStates.size>30)viewStates.delete(viewStates.keys().next().value);viewStates.set(viewKey,view);}
  let drag=null,current=null,pointers=new Map(),wheelTimer,updateStructure;
@@ -77,7 +79,7 @@ export function guideView(data,options={}){
  const notifyWindow=()=>{if(current)options.onWindow?.(section.timeWindow());};
  if(options.compact){
   section.updateChart=(next,delta={})=>{if(next===data&&!Object.keys(delta).length)return;data=next;Object.assign(options,delta);auction=options.auction?prepareAuction(data,options.auction.context):null;draw();};
-  section.timeWindow=()=>current?{...(view.timeRange||timeframeWindow(current.rows,current.window)),follow:view.follow}:null;
+  section.timeWindow=()=>current?{...(view.timeRange||current.sessionWindow||timeframeWindow(current.rows,current.window)),follow:view.follow}:null;
   section.setTimeWindow=range=>{if(!range||!current)return;if(view.timeRange?.from===range.from&&view.timeRange?.to===range.to&&view.follow===range.follow)return;view.timeRange=range;view.follow=range.follow;draw();};
   section.detachTimeWindow=()=>{if(view.timeRange&&current){setWindow(current.rows,view,current.window.start,current.window.count);draw();}};
   section.navigate=name=>{if(!current)return;const {rows,window}=current,offset=Math.max(1,Math.round(window.count*.5));
@@ -135,7 +137,7 @@ export function guideView(data,options={}){
     if(dates.size>5)break;
    }
    frames=guide.frames.slice(first+1);
-  }else if(options.range){const end=new Date(guide.frames.at(-1).asOf),months=({'1mo':1,'3mo':3,'6mo':6,'1y':12,'2y':24})[options.range];end.setUTCMonth(end.getUTCMonth()-months);frames=guide.frames.filter(p=>Date.parse(p.asOf)>=end.getTime()).slice(intraday?-1200:-500);}
+  }else if(options.range){const end=new Date(guide.frames.at(-1).asOf),months=({'1mo':1,'3mo':3,'6mo':6,'1y':12,'2y':24})[options.range];end.setUTCMonth(end.getUTCMonth()-months);frames=guide.frames.filter(p=>Date.parse(p.asOf)>=end.getTime()).slice(options.session?-2600:intraday?-1200:-500);}
   if(options.compact)frames=frames.slice(-88);
   if(!view.count)view.count=frames.length;
   const window=viewWindow(guide.frames,view);frames=guide.frames.slice(window.start,window.end);
@@ -244,8 +246,19 @@ export function guideView(data,options={}){
   const detail=chartDetail(scroll,plot);
   const currentTriangle=frames.at(-1).pattern?.triangle,triangle=(currentTriangle?.state!=='failed'?currentTriangle:null)||frames.findLast(f=>f.pattern?.triangleSignal)?.pattern.triangle,projected=enabled.patterns&&view.follow&&triangle&&triangle.state!=='failed'?Math.min(30,Math.max(0,Math.ceil(triangle.apex-(window.end-1)))):0;
   const crossingRoom=showStructureCrossings(display)?Math.max(0,...(model?.crossings||[]).map(h=>h.index-window.end+2)):0;
-  const timeline=options.display&&options.mode!=='line'?extendedTimeline(frames,data,frame.timeframe,
-    {before:guide.frames[window.start-1],after:guide.frames[window.end],latest:latestView}):null;
+  const session=options.session;
+  const crop={before:guide.frames[window.start-1],after:guide.frames[window.end],latest:latestView};
+  const sessionView=session?sessionTimeline(frames,data,frame.timeframe,{...crop,mode:session.mode,
+    allRows:guide.frames,timeRange:view.timeRange}):null;
+  section.latestSessionTime=()=>session?sessionTimeline(guide.frames.slice(-2),data,frame.timeframe,
+   {mode:session.mode,allRows:guide.frames,latest:true})?.to:undefined;
+  const timeline=sessionView||(!session&&options.display&&options.mode!=='line'?extendedTimeline(frames,data,frame.timeframe,crop):null);
+  const fullBasis=session?.basis==='all',full=fullBasis?fullSessionIndicators(guide.frames,data,frame.timeframe):null;
+  const extLevels=sessionView&&session.showLevels?sessionPriceLevels(data,guide.frames,
+   latestView?sessionSnapshotAt(data):Math.min(sessionSnapshotAt(data),sessionView.to)).filter(l=>session.levels[l.key]):[];
+  const studyAt=(row,bar)=>fullBasis?full?.get(bar?.from??Date.parse(row?.start||row?.asOf)):row;
+  const studies=sessionView?[...sessionView.atSlot.entries()].map(([slot,item])=>({slot,study:studyAt(frames[item.index],item.bar)})):
+    frames.map((row,slot)=>({slot,study:row}));
   const count=timeline?.count??frames.length;
   const horizontal=chartHorizontalLayout(width,count,Math.max(projected,crossingRoom));
   const {left,right,step}=horizontal,top=pane.top,bottom=pane.priceBottom,slotX=slot=>left+(slot+.5)*step;
@@ -253,10 +266,12 @@ export function guideView(data,options={}){
   const x=i=>{const floor=Math.floor(i),slot=slotFor(floor);return slotX(slot+(i-floor)*(slotFor(floor+1)-slot));};
   const slotAt=xx=>Math.floor((xx-left)/step);
   const indexAt=xx=>timeline?timeline.atSlot.get(slotAt(xx))?.index??-1:slotAt(xx);
-  const values=[...frames.flatMap(p=>[p.high,p.low,p.close,...averages.map(l=>p[l.key])]),...(enabled.levels?[...(signal?.status==='active'?[signal.entry,signal.initialStop,signal.tp1,signal.tp2]:[])]:[])].filter(v=>Number.isFinite(v)&&v>0);
+  const values=[...frames.flatMap(p=>[p.high,p.low,p.close]),...studies.flatMap(({study})=>averages.map(l=>study?.[l.key])),
+   ...(enabled.levels&&signal?.status==='active'?[signal.entry,signal.initialStop,signal.tp1,signal.tp2]:[])].filter(v=>Number.isFinite(v)&&v>0);
   const quotes=options.display?.currentPrice()?chartAxisPrices(data).filter(quote=>latestView||!['premarket','afterhours'].includes(quote.source)):[];
   if(latestView&&!view.price)values.push(...quotes.map(quote=>quote.price));
   if(timeline&&!view.price)values.push(...timeline.candles.flatMap(bar=>[bar.low,bar.high]));
+  if(latestView&&!view.price)values.push(...extLevels.map(l=>l.price));
   const visibleLow=Math.min(...values),visibleHigh=Math.max(...values),pad=(visibleHigh-visibleLow||visibleHigh*.01)*.09;
   const nearZones=showStructureZones(display)?(model?.zones||[]).filter(zone=>zone.lower>=visibleLow-pad&&zone.upper<=visibleHigh+pad):[];
   const lo=Math.min(visibleLow,...nearZones.map(zone=>zone.lower)),hi=Math.max(visibleHigh,...nearZones.map(zone=>zone.upper));
@@ -267,10 +282,12 @@ export function guideView(data,options={}){
   for(let i=0;i<5;i++){const value=max-(max-min)*i/4,tick=axisStep?Math.round(value/axisStep)*axisStep:value,yy=y(tick);
    plot.append(svg('line',{x1:left,x2:right,y1:yy,y2:yy,stroke:'#293b47'}));priceTicks.push({tick,yy});
   }
-  const volMax=Math.max(1,...frames.map(p=>p.volume||0)),hasVolume=frames.some(p=>Number.isFinite(p.volume));
+  const volumes=[...frames,...(sessionView?.candles||[])].map(p=>p.volume).filter(Number.isFinite);
+  const volMax=Math.max(1,...volumes),hasVolume=volumes.length>0;
   if(paneOptions.volume&&!options.compact)plot.append(svg('text',{x:left,y:pane.separator+17,fill:'#b2c4cf','font-size':11},hasVolume?'거래량 · 경계선 ↕ 크기 조절':'거래량 미제공'));
   if(hasVolume&&paneOptions.volume&&!options.compact)plot.append(svg('text',{x:right+9,y:pane.separator+17,fill:'#b2c4cf','font-size':10},num(volMax,0)));
   const defs=svg('defs'),clip=svg('clipPath',{id:'price-clip-'+viewKey.replace(/[^a-z0-9]/gi,'')});clip.append(svg('rect',{x:left,y:top,width:right-left,height:bottom-top}));defs.append(clip);plot.append(defs);const pricePane=svg('g',{'clip-path':'url(#'+clip.id+')','data-price-pane':''});plot.append(pricePane);
+  if(sessionView)drawSessionBackground(pricePane,plot,sessionView,{svg,x:slotX,step,top,bottom,height,left,right});
   if(options.structure){
    let summary;
    updateStructure=()=>{
@@ -318,7 +335,18 @@ export function guideView(data,options={}){
   }
   if(candidate&&enabled.levels){const start=Math.max(0,frames.findIndex(p=>p.asOf>=candidate.asOf)),xx=x(start),zone=svg('g',{'data-support-zone':'true'});zone.append(svg('rect',{x:xx,y:y(candidate.upper),width:Math.max(1,right-xx),height:Math.max(1,y(candidate.lower)-y(candidate.upper)),fill:'#7ed0c5','fill-opacity':.08,stroke:'#7ed0c5','stroke-dasharray':'4 4'}),svg('text',{x:right-5,y:y(candidate.lower)-5,fill:'#7ed0c5','font-size':10,'text-anchor':'end'},'지지 관찰 '+price(candidate.lower)),svg('title',{},'지지 재시험·거래량 감소로 관찰하는 구간. 회복 조건 확인 전이며 매수 확정선이 아닙니다.'));pricePane.append(zone);}
   for(const[p,i]of frames.map((p,i)=>[p,i])){const xx=x(i),color=p.close>=(p.open??p.close)?'#ee6972':'#659cf0';if(options.mode!=='line'&&[p.open,p.high,p.low].every(Number.isFinite)){pricePane.append(svg('line',{x1:xx,x2:xx,y1:y(p.high),y2:y(p.low),stroke:color}),svg('rect',{x:xx-Math.max(1,step*.65)/2,y:Math.min(y(p.open),y(p.close)),width:Math.max(1,step*.65),height:Math.max(1,Math.abs(y(p.open)-y(p.close))),fill:color}));}else pricePane.append(svg('circle',{cx:xx,cy:y(p.close),r:1.5,fill:'#d5e2e5'}));if(paneOptions.volume&&p.volume!=null)plot.append(svg('rect',{'data-guide-volume':'',x:xx-step*.32,y:volBottom-p.volume/volMax*volHeight,width:Math.max(1,step*.64),height:p.volume/volMax*volHeight,fill:p.volumeRatio>=1.5?'#e4ba63':color,opacity:p.volumeRatio>=1.5?1:.5}));}
-  function line(key,color,dash){let path='',open=false;for(const[p,i]of frames.map((p,i)=>[p,i])){if(!Number.isFinite(p[key])){open=false;continue;}path+=(open&&slotFor(i)===slotFor(i-1)+1?'L':'M')+x(i).toFixed(2)+','+y(p[key]).toFixed(2)+' ';open=true;}if(path)pricePane.append(svg('path',{'data-guide-line':key,d:path,fill:'none',stroke:color,'stroke-width':key==='sma200'?2.5:1.5,...(dash?{'stroke-dasharray':dash}:{})}));}
+  if(sessionView)drawSessionBars(pricePane,plot,sessionView,{svg,x:slotX,step,y,volMax,volHeight,volBottom,volume:paneOptions.volume,format:price,unit,lineMode:options.mode==='line'});
+  function line(key,color,dash){
+   const points=key==='close'&&sessionView?[...sessionView.atSlot].map(([slot,item])=>({slot,study:item.bar||frames[item.index]})):
+    sessionView?studies:frames.map((study,i)=>({slot:slotFor(i),study}));
+   let path='',previous=-2;
+   for(const {slot,study} of points){
+    if(!Number.isFinite(study?.[key]))continue;
+    path+=(slot===previous+1?'L':'M')+slotX(slot).toFixed(2)+','+y(study[key]).toFixed(2)+' ';previous=slot;
+   }
+   if(path)pricePane.append(svg('path',{'data-guide-line':key,...(session?{'data-indicator-basis':session.basis}:{}),
+    d:path,fill:'none',stroke:color,'stroke-width':key==='sma200'?2.5:1.5,...(dash?{'stroke-dasharray':dash}:{})}));
+  }
   if(options.mode==='line')line('close','#70d7bd');
   for(const l of averages)line(l.key,l.color);
   const labelAreas=[];
@@ -362,7 +390,7 @@ export function guideView(data,options={}){
    let k=target;while(timeline&&!timeline.atSlot.has(k)&&k>0)k--;
    const item=timeline?.atSlot.get(k),bar=item?.bar;
    const at=bar?new Date(bar.from).toISOString():frames[item?.index??k].asOf;
-   plot.append(svg('text',{x:slotX(k),y:height-12,fill:'#b2c4cf','font-size':10,'text-anchor':i===0?'start':i===ticks?'end':'middle'},when(at,frame)));
+   plot.append(svg('text',{x:slotX(k),y:height-(sessionView?14:12),fill:'#b2c4cf','font-size':10,'text-anchor':i===0?'start':i===ticks?'end':'middle'},sessionView?sessionTime(Date.parse(at)):when(at,frame)));
   }
   if(enabled.signals){const candidates=frames.map((p,i)=>({p,i})).filter(v=>v.p.signals.length),isEntry=p=>{const key=ENTRY_KEYS.find(k=>p.signals.includes(k));return key&&['breakout','pullback','triangle','boxRetest','supportBounce','oversoldBounce'].includes(entryTrigger(guide.frames,indices.get(p.asOf),key).type);},marked=[...candidates.filter(v=>isEntry(v.p)).slice(-(step>8?18:step>4?10:5)).reverse(),...candidates.filter(v=>!isEntry(v.p)&&v.p.signals.includes('pyramid')).slice(-4).reverse(),...candidates.filter(v=>!isEntry(v.p)&&!v.p.signals.includes('pyramid')).slice(-4).reverse()];
    const heatLabels=[];
@@ -383,12 +411,17 @@ export function guideView(data,options={}){
   if(pane.rsiHeight){
    const ry=value=>pane.rsiBottom-pane.rsiHeight*value/100,rTop=ry(100),grip=svg('g',{'data-rsi-divider':'',tabindex:0,role:'separator','aria-label':'RSI 영역 높이 조절'});
    for(const level of [30,70])plot.append(svg('line',{x1:left,x2:right,y1:ry(level),y2:ry(level),stroke:'#40526a','stroke-dasharray':'3 4'}));
-   let path='',ready=false;for(const [i,p] of frames.entries()){if(!Number.isFinite(p.rsi)){ready=false;continue;}path+=(ready?'L':'M')+x(i)+','+ry(p.rsi);ready=true;}
-   plot.append(svg('path',{d:path,fill:'none',stroke:'#bdadf9','data-guide-rsi':''}),svg('text',{x:right+5,y:ry(50),fill:'#c8bdff','font-size':10},'RSI'));
+   let path='',lastRsiSlot=-2;
+   for(const {slot,study} of(sessionView?studies:frames.map((study,i)=>({slot:slotFor(i),study})))){
+    if(!Number.isFinite(study?.rsi))continue;
+    path+=(slot===lastRsiSlot+1?'L':'M')+slotX(slot)+','+ry(study.rsi);lastRsiSlot=slot;
+   }
+   plot.append(svg('path',{d:path,fill:'none',stroke:'#bdadf9','data-guide-rsi':'',...(session?{'data-indicator-basis':session.basis}:{})}),svg('text',{x:right+5,y:ry(50),fill:'#c8bdff','font-size':10},'RSI'));
    grip.append(svg('rect',{x:left,y:rTop-6,width:right-left,height:12,fill:'transparent'}),svg('line',{x1:left,x2:right,y1:rTop,y2:rTop,stroke:'#4a5e76'}));
    grip.style.cursor='ns-resize';grip.onkeydown=e=>{if(!['ArrowUp','ArrowDown','Home'].includes(e.key))return;e.preventDefault();prefs.rsiFraction=e.key==='Home'?.15:Math.max(.08,Math.min(.35,prefs.rsiFraction+(e.key==='ArrowUp'?.02:-.02)));saveRSI();redraw();content.querySelector('[data-rsi-divider]')?.focus({preventScroll:true});};plot.append(grip);
   }
-  if(timeline)drawExtendedCandles(pricePane,defs,timeline,{svg,id:clip.id,detail,top,bottom,x:slotX,step,y,format:price,unit});
+  if(timeline&&!sessionView)drawExtendedCandles(pricePane,defs,timeline,{svg,id:clip.id,detail,top,bottom,x:slotX,step,y,format:price,unit});
+  if(extLevels.length)drawSessionLevels(pricePane,extLevels,sessionView,{svg,x:slotX,step,y,left,right,top,bottom,format:price,reserveLabel});
   const cursor=svg('line',{'data-chart-cursor':'',x1:x(frames.length-1),x2:x(frames.length-1),y1:top,y2:volBottom,stroke:'#b2c4cf','stroke-width':1,'stroke-dasharray':'2 4','pointer-events':'none',visibility:'hidden','aria-hidden':'true'});plot.append(cursor);
   const quoteFormat=v=>v.toLocaleString('ko-KR',{minimumFractionDigits:data.currency==='USD'?Math.min(2,data.digits??2):0,
    maximumFractionDigits:data.digits??(data.currency==='KRW'||data.currency==='JPY'?0:data.currency==='USD'&&v<1?4:2)});
@@ -397,16 +430,65 @@ export function guideView(data,options={}){
    plot.append(svg('text',{'data-price-tick':'',x:right+9,y:yy+4,fill:'#b2c4cf','font-size':11},num(tick,data.digits??(data.currency==='KRW'?0:2))));
   const crosshair=priceCrosshair(plot,{left,right,top,bottom,min,max,format:price,interactive:false,labelWidth:width-right-2,avoidLabels:quoteBounds});
   const inspect=el('p',null,'guide-inspect'),legend=el('div',null,'guide-legend'),readout=el('div',null,'guide-chart-readout');readout.setAttribute('aria-label','선택한 봉 가격과 이동평균');readout.append(inspect,legend);scroll.insertBefore(readout,plot);const signalInfo=el('p',null,'guide-inspect-signals');content.append(signalInfo);let selected=frames.length-1;
-  if(timeline)readout.append(el('p','미국 장외 봉 · 금색 빗금 프리장 · 보라 빗금 애프터장'+(timeline.stale?' · 이전 조회 자료':''),'guide-session-caption'));
-  function choose(i,showCursor=true,priceY=undefined,publish=true){selected=Math.max(0,Math.min(frames.length-1,i));const p=frames[selected];if(showCursor&&priceY!==null)crosshair.showAt(priceY??y(p.close));else crosshair.hide();cursor.setAttribute('x1',x(selected));cursor.setAttribute('x2',x(selected));cursor.setAttribute('visibility',showCursor?'visible':'hidden');if(showCursor)cursor.dataset.asOf=p.asOf;else delete cursor.dataset.asOf;
-   if(publish){view.cursorAt=showCursor?Date.parse(p.end||p.asOf):null;options.onCursor?.(view.cursorAt);}inspect.textContent=when(p.asOf,frame)+(p.closingAuction?' · 종가 동시호가 포함':'')+' · 시 '+price(p.open)+' / 고 '+price(p.high)+' / 저 '+price(p.low)+' / 종 '+price(p.close)+' · 거래량 '+num(p.volume,0)+' · RSI '+num(p.rsi,1)+' · 이평: '+trendLabel[p.trend]+(p===visible&&!options.compact?structureText:'');signalInfo.textContent=(eventRows.get(p.asOf)||[]).map(e=>(e.provisional?'[잠정] ':'[마감] ')+eventLabel(e.key,e.asOf)+' — '+reason(e.reason)).join(' / ');legend.replaceChildren();for(const l of averages){const span=el('span',l.label+' '+(p[l.key]==null?'자료 부족':price(p[l.key])));span.style.setProperty('--guide-line',l.color);legend.append(span);}}
-  section.setCursor=at=>{view.cursorAt=at;const index=cursorBar(frames,at);choose(index<0?frames.length-1:index,index>=0,null,false);};
+  if(sessionView){
+   const lastExtended=sessionView.candles.at(-1);
+   const caption=el('p',[
+    '이동평균·RSI '+(fullBasis?'전체 세션 기준':'정규장 기준'), '신호·패턴 정규장 기준',
+    session.mode!=='regular'?(sessionView.available?'프리장 회색 · 애프터장 보라 · ET':'시간외 봉 미수신 · 정규장 표시'):null,
+    session.mode!=='regular'&&sessionView.coverage?'시간외 수신 '+sessionView.coverage+'부터':null,
+    lastExtended?'마지막 시간외 원본 봉 '+lastExtended.date+' '+sessionTime(lastExtended.lastAt)+' ET':null,
+    lastExtended?(sessionView.delayMinutes===0?'제공처 실시간':sessionView.delayMinutes>0?
+     sessionView.delayMinutes+'분 지연':'시간외 지연 여부 미확인'):null,
+    fullBasis&&!full?'전체 세션 지표 자료 부족':null,sessionView.stale?'이전 조회 자료':null
+   ].filter(Boolean).join(' · '),'guide-session-caption');
+   caption.dataset.sessionReadout=session.basis;readout.append(caption);
+  }else if(timeline)readout.append(el('p','미국 장외 봉 · 금색 빗금 프리장 · 보라 빗금 애프터장'+(timeline.stale?' · 이전 조회 자료':''),'guide-session-caption'));
+  let selectedSlot=count-1;
+  function choose(i,showCursor=true,priceY=undefined,publish=true,slot){
+   selected=Math.max(0,Math.min(frames.length-1,i));selectedSlot=slot??slotFor(selected);
+   const bar=sessionView?.atSlot.get(selectedSlot)?.bar,p=bar||frames[selected],study=studyAt(frames[selected],bar);
+   if(showCursor&&priceY!==null)crosshair.showAt(priceY??y(p.close));else crosshair.hide();
+   const stamp=bar?new Date(bar.from).toISOString():p.asOf,xx=slotX(selectedSlot);
+   cursor.setAttribute('x1',xx);cursor.setAttribute('x2',xx);cursor.setAttribute('visibility',showCursor?'visible':'hidden');
+   if(showCursor)cursor.dataset.asOf=stamp;else delete cursor.dataset.asOf;
+   if(publish){
+    const openAt=Date.parse(p.start||p.asOf),closeAt=Date.parse(p.end||p.asOf);
+    view.cursorAt=showCursor?(bar?bar.lastAt:sessionView?Math.min(sessionSnapshotAt(data)||closeAt,(openAt+closeAt)/2):closeAt):null;
+    options.onCursor?.(view.cursorAt);
+   }
+   const whenLabel=bar?bar.date+' '+sessionTime(bar.from)+'–'+sessionTime(bar.to)+' ET · '+sessionLabel[bar.kind]+
+    (bar.provisional?' · 잠정':' · 종료')+(bar.samples<bar.expected?' · 수신 '+bar.samples+'/'+bar.expected+'봉':''):
+    when(p.asOf,frame)+(p.closingAuction?' · 종가 동시호가 포함':'')+(sessionView?' · 정규장':'');
+   inspect.textContent=whenLabel+' · 시 '+price(p.open)+' / 고 '+price(p.high)+' / 저 '+price(p.low)+' / 종 '+price(p.close)+
+    ' · 거래량 '+(p.volume==null&&bar?'미제공':num(p.volume,0))+' · RSI '+num(study?.rsi,1)+
+    (bar?'':' · 이평'+(fullBasis?'(정규장)':'')+': '+trendLabel[p.trend]+(p===visible&&!options.compact?structureText:''));
+   signalInfo.textContent=bar?'':(eventRows.get(p.asOf)||[]).map(e=>(e.provisional?'[잠정] ':'[마감] ')+eventLabel(e.key,e.asOf)+' — '+reason(e.reason)).join(' / ');
+   legend.replaceChildren();
+   for(const l of averages){
+    const span=el('span',l.label+' '+(study?.[l.key]==null?(bar&&!fullBasis?'정규장 기준':'자료 부족'):price(study[l.key])));
+    span.style.setProperty('--guide-line',l.color);legend.append(span);
+   }
+  }
+  section.setCursor=at=>{
+   view.cursorAt=at;
+   const extended=Number.isFinite(at)&&sessionView?.candles.find(b=>b.from<=at&&at<b.to);
+   if(extended){choose(frames.length-1,true,null,false,extended.slot);return;}
+   const index=cursorBar(frames,at);
+   choose(index<0?frames.length-1:index,index>=0,null,false,index<0&&sessionView?count-1:undefined);
+  };
   const axis=svg('rect',{'data-price-axis':'',x:right,y:top,width:width-right,height:bottom-top,fill:'transparent',role:'slider',tabindex:0,'aria-label':'가격 범위 조절. 위아래 드래그 또는 위아래 방향키, Home으로 자동 범위.','aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':50});axis.style.cursor='ns-resize';plot.append(axis);
   const coords=e=>{const rect=plot.getBoundingClientRect();return{x:(e.clientX-rect.left)/rect.width*width,y:(e.clientY-rect.top)/rect.height*height,rect};};
   const regularStep=step*count/frames.length;
-  current={rows:guide.frames,width,height,separator:pane.separator,priceHeight:bottom-top,rect:plot.getBoundingClientRect(),step:regularStep,window,paneOptions,rsiFraction:prefs.rsiFraction,price:{min,max}};
-  const selectAt=(e,c)=>{const i=indexAt(c.x);if(i>=0&&c.x<right&&c.y>=top&&c.y<=volBottom&&!e.target.closest('[data-volume-divider],[data-rsi-divider]'))choose(i,true,c.y<=bottom?c.y:null);else choose(frames.length-1,false);};
-  const pick=e=>{if(!drag)selectAt(e,coords(e));};plot.onpointermove=pick;plot.onclick=pick;plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')choose(frames.length-1,false);};
+  current={rows:guide.frames,width,height,separator:pane.separator,priceHeight:bottom-top,rect:plot.getBoundingClientRect(),step:regularStep,window,paneOptions,rsiFraction:prefs.rsiFraction,price:{min,max},
+   sessionWindow:sessionView?{from:sessionView.from,to:sessionView.to}:null};
+  const resetReadout=()=>choose(frames.length-1,false,undefined,true,sessionView?count-1:undefined);
+  const selectAt=(e,c)=>{
+   const slot=slotAt(c.x),i=indexAt(c.x),bar=sessionView?.atSlot.get(slot)?.bar;
+   if((i>=0||bar)&&c.x<right&&c.y>=top&&c.y<=volBottom&&!e.target.closest('[data-volume-divider],[data-rsi-divider]'))
+    choose(bar?frames.length-1:i,true,c.y<=bottom?c.y:null,true,bar?slot:undefined);
+   else resetReadout();
+  };
+  const pick=e=>{if(!drag)selectAt(e,coords(e));};plot.onpointermove=pick;plot.onclick=pick;plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')resetReadout();};
   if(options.onExpand)plot.ondblclick=e=>{if(!e.target.closest('[data-price-axis],[role=separator],[role=button]'))options.onExpand();};
   plot.onpointerdown=e=>{if(e.button!==0||e.target===axis&&e.pointerType==='touch'&&pointers.size)return;e.preventDefault();const c=coords(e);selectAt(e,c);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});section.setPointerCapture(e.pointerId);section.dataset.interacting='true';current.rect=c.rect;
    if(e.target.closest('[data-volume-divider],[data-rsi-divider]'))drag={...current,kind:e.target.closest('[data-rsi-divider]')?'rsi':'volume',x:e.clientX,y:e.clientY};
@@ -420,7 +502,7 @@ export function guideView(data,options={}){
    redraw();if(c.x<right)notifyWindow();wheelTimer=setTimeout(interactionDone,180);
   },{passive:false});
   axis.ondblclick=e=>{e.stopPropagation();view.price=null;redraw();};axis.onkeydown=e=>{if(['ArrowUp','ArrowDown','Home'].includes(e.key)){e.preventDefault();e.stopPropagation();view.price=e.key==='Home'?null:scalePrice({min,max},e.key==='ArrowUp'?.85:1/.85);redraw();content.querySelector('[data-price-axis]')?.focus({preventScroll:true});}};
-  plot.onkeydown=e=>{if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();setWindow(guide.frames,view,window.start+(e.key==='PageUp'?-1:1)*Math.round(window.count*.5),window.count);redraw();notifyWindow();}else if(['+','=','-'].includes(e.key)){e.preventDefault();zoomWindow(guide.frames,view,e.key==='-'?1.35:.75);redraw();notifyWindow();}else if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();choose(e.key==='Home'?0:e.key==='End'?frames.length-1:selected+(e.key==='ArrowLeft'?-1:1));}};section.setCursor(view.cursorAt);
+  plot.onkeydown=e=>{if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();setWindow(guide.frames,view,window.start+(e.key==='PageUp'?-1:1)*Math.round(window.count*.5),window.count);redraw();notifyWindow();}else if(['+','=','-'].includes(e.key)){e.preventDefault();zoomWindow(guide.frames,view,e.key==='-'?1.35:.75);redraw();notifyWindow();}else if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();if(sessionView){const slot=Math.max(0,Math.min(count-1,e.key==='Home'?0:e.key==='End'?count-1:selectedSlot+(e.key==='ArrowLeft'?-1:1)));choose(sessionView.atSlot.get(slot)?.index??frames.length-1,true,undefined,true,slot);}else choose(e.key==='Home'?0:e.key==='End'?frames.length-1:selected+(e.key==='ArrowLeft'?-1:1));}};section.setCursor(view.cursorAt);
   if(!options.compact)chartDrawingTools({host:drawingHost,plot,section,rows:guide.frames,geometry:{left,right,top,bottom,min,max,start:window.start,end:window.end,step,
    ...(timeline?{xFor:index=>x(index-window.start),indexAt:xx=>{const i=indexAt(xx);return i<0?-1:window.start+i;}}:{})},
    identity:{market:data.market,symbol:data.symbol,frame:guideFrame,currency:data.currency},format:price,onInteractionEnd:options.onInteractionEnd});

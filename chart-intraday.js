@@ -71,11 +71,12 @@ export function chartIntradayClient(url,headers){
     lastFrames.delete(identity);lastFrames.set(identity,{encoded,bars:retained,guide});
     if(lastFrames.size>24)lastFrames.delete(lastFrames.keys().next().value);
     let quote=stock.quote;
-    const currentDay=bars.at(-1)?.sessionDate,prior=rows(bundle,'daily').findLast(bar=>bar.sessionDate<currentDay&&!bar.provisional);
+    const dailyRows=rows(bundle,'daily'),currentDay=bars.at(-1)?.sessionDate,prior=dailyRows.findLast(bar=>bar.sessionDate<currentDay&&!bar.provisional);
     if(quote&&quote.changePercent==null&&prior&&(!series?.sourceThrough||Date.parse(quote.asOf)>=Date.parse(series.sourceThrough))) {
       quote={...quote,changePercent:(quote.price/prior.close-1)*100};
     }
-    return memo[key]={...stock,frame:key,frameInfo,bars:retained,guide,quote,extendedSession,regularClose:extendedSession?.regularClose};
+    return memo[key]={...stock,frame:key,frameInfo,bars:retained,guide,quote,extendedSession,regularClose:extendedSession?.regularClose,
+      dailyCloses:stock.market==='US'?dailyRows:undefined};
   }
   return {fetchBundle,frame,rows};
 }

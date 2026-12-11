@@ -63,11 +63,12 @@ export function activeChartExtended(data,now=new Date()){
  return session;
 }
 
-export function chartExtendedPanelSession(data,now=new Date()){
+export function chartExtendedPanelSession(data,now=new Date(),keepClosed=false){
  const session=data?.extendedSession||data?.premarket;
  if(data?.market==='US'&&session?.session==='pre'){
   const {date,time}=sessionClock(now),{regularStart,regularEnd}=usSessionHours(date);
-  if(time>=regularStart&&time<regularEnd)return {status:'not_applicable'};
+  if(time>=regularStart&&time<regularEnd)return keepClosed&&session.sessionDate===date?
+   {...session,state:'closed'}:{status:'not_applicable'};
  }
  return session;
 }

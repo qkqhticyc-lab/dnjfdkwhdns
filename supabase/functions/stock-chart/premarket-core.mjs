@@ -12,25 +12,39 @@ export function usSessionHours(date,meta){
  return hours;
 }
 export function usSessionChoice(now=new Date(),meta){const c=sessionClock(now),h=usSessionHours(c.date,meta);return c.time<'04:00'||c.time>=h.regularEnd?'post':'pre';}
+// Historical exchange schedules arrive alongside the actual candles. Ignore
+// malformed periods, and keep the documented early-close calendar as fallback.
+function historicalUsHours(meta){
+ const byDate=new Map(),periods=meta?.tradingPeriods;
+ for(const name of ['regular','post'])for(const p of Array.isArray(periods?.[name])?periods[name].flat(2):[]){
+  if(!positive(p?.start)||!positive(p?.end)||p.end<=p.start)continue;
+  const a=sessionClock(p.start*1000),b=sessionClock(p.end*1000);
+  if(a.date!==b.date)continue;
+  const h=byDate.get(a.date)||usSessionHours(a.date,meta);
+  if(name==='regular'&&a.time==='09:30'&&b.time<=h.regularEnd)h.regularEnd=b.time;
+  else if(name==='post'&&a.time===h.regularEnd&&b.time<=h.postEnd)h.postEnd=b.time;
+  byDate.set(a.date,h);
+ }
+ return date=>byDate.get(date)||usSessionHours(date,meta);
+}
 function usObservations(raw,symbol,now){
  const r=raw?.chart?.result?.[0],m=r?.meta,q=r?.indicators?.quote?.[0];if(m?.symbol!==symbol||m.currency!=='USD'||m.exchangeTimezoneName!=='America/New_York'||!Array.isArray(r.timestamp)||!q)throw Error('Extended session identity or data mismatch');
  const unique=new Map();
  for(const [i,ts] of r.timestamp.entries()){
-  const [open,high,low,close]=[q.open?.[i],q.high?.[i],q.low?.[i],q.close?.[i]];
-  if(!Number.isFinite(ts)||ts*1000>now.getTime()+60000||!positive(close))continue;
+  const [open,high,low,close,volume]=[q.open?.[i],q.high?.[i],q.low?.[i],q.close?.[i],q.volume?.[i]];
+  if(!Number.isFinite(ts)||ts*1000>now.getTime()||!positive(close))continue;
   const candle=m.dataGranularity==='5m'&&ts%300===0&&[open,high,low].every(positive)&&
-    low<=Math.min(open,close)&&high>=Math.max(open,close)?{open,high,low,close}:null;
-  unique.set(ts,{at:ts*1000,price:close,candle,...sessionClock(ts*1000)});
+    low<=Math.min(open,close)&&high>=Math.max(open,close)?{open,high,low,close,volume:positive(volume)?volume:null}:null;
+  unique.set(ts,{at:ts*1000,price:close,candle:candle||unique.get(ts)?.candle,...sessionClock(ts*1000)});
  }
  return {rows:[...unique.values()].sort((a,b)=>a.at-b.at),meta:m};
 }
 
 function usExtendedHistory(rows,meta){
- const history=new Map(),hoursByDate=new Map();
+ const history=new Map(),hoursFor=historicalUsHours(meta);
  for(const p of rows){
   if(!p.candle)continue;
-  if(!hoursByDate.has(p.date))hoursByDate.set(p.date,usSessionHours(p.date,meta));
-  const h=hoursByDate.get(p.date);
+  const h=hoursFor(p.date);
   const session=p.time>=h.preStart&&p.time<h.regularStart?'pre':p.time>=h.regularEnd&&p.time<h.postEnd?'post':null;
   if(!session)continue;
   const key=p.date+':'+session;
@@ -47,14 +61,17 @@ export function parseUsSession(raw,symbol,now=new Date(),session='pre'){
 }
 
 function usSessionSnapshot(rows,m,now,session,symbol,history){
- const extended=rows.filter(p=>{const h=usSessionHours(p.date,m);return session==='pre'?p.time>=h.preStart&&p.time<h.regularStart:p.time>=h.regularEnd&&p.time<=h.postEnd;});
+ const hoursFor=historicalUsHours(m);
+ const extended=rows.filter(p=>{const h=hoursFor(p.date);return session==='pre'?p.time>=h.preStart&&p.time<h.regularStart:p.time>=h.regularEnd&&p.time<=h.postEnd;});
  if(!extended.length)throw Error('No extended session observations');
- const date=extended.at(-1).date,h=usSessionHours(date,m),sessionRows=extended.filter(p=>p.date===date);
+ const date=extended.at(-1).date,h=hoursFor(date),sessionRows=extended.filter(p=>p.date===date);
  const points=sessionRows.map(p=>({at:new Date(p.at).toISOString(),price:p.price})),last=points.at(-1);
  const candles=history.find(item=>item.sessionDate===date&&item.session===session)?.candles||[];
- const regular=rows.filter(p=>{const x=usSessionHours(p.date,m);return(session==='pre'?p.date<date:p.date===date)&&p.time>=x.regularStart&&p.time<x.regularEnd;}).at(-1);
+ const regular=rows.filter(p=>{const x=hoursFor(p.date);return(session==='pre'?p.date<date:p.date===date)&&p.time>=x.regularStart&&p.time<x.regularEnd;}).at(-1);
  // The range's chartPreviousClose is not the close preceding this session.
- let reference=regular?.price??null,referenceAt=regular?new Date(regular.at).toISOString():null;
+ const minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3));
+ const closeEnough=regular&&minutes(hoursFor(regular.date).regularEnd)-minutes(regular.time)<=5;
+ let reference=closeEnough?regular.price:null,referenceAt=closeEnough?new Date(regular.at).toISOString():null;
  if(positive(m.regularMarketPrice)&&Number.isFinite(m.regularMarketTime)){const at=m.regularMarketTime*1000,t=sessionClock(at),end=usSessionHours(t.date,m).regularEnd,minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3));if((session==='pre'?t.date<date:t.date===date)&&t.time>=end&&minutes(t.time)-minutes(end)<=5&&(!regular||at>=regular.at)){reference=m.regularMarketPrice;referenceAt=new Date(at).toISOString();}}
  const current=sessionClock(now),end=session==='pre'?h.regularStart:h.postEnd,start=session==='pre'?h.preStart:h.regularEnd;let regularClose;
  if(reference&&referenceAt&&(current.time<'09:30'||current.time>=usSessionHours(current.date,m).regularEnd)){
@@ -64,26 +81,34 @@ function usSessionSnapshot(rows,m,now,session,symbol,history){
  return{status:'ok',market:'US',symbol,currency:'USD',session,timezone:'America/New_York',sessionDate:date,sessionStart:start,sessionEnd:end,state:date<current.date?'previous':current.time>=start&&current.time<end?'open':'closed',price:last.price,asOf:last.at,referencePrice:reference,referenceAt,referenceLabel:session==='pre'?'전일 정규장 종가 대비':'당일 정규장 종가 대비',changePercent:reference?100*(last.price/reference-1):null,regularClose,points,candles,history,intervalMinutes:5,collectedAt:now.toISOString(),source:'https://finance.yahoo.com/quote/'+encodeURIComponent(symbol)+'/chart/'};
 }
 export const parsePremarket=(raw,symbol,now=new Date())=>parseUsSession(raw,symbol,now,'pre');
-export async function collectUsSession({market,symbol},fetcher=fetch,now=new Date(),forced){
+export async function collectUsSession({market,symbol,historyRange},fetcher=fetch,now=new Date(),forced){
  if(market!=='US')return{status:'not_applicable'};
  const yahooSymbol=symbol.replaceAll('.','-'),current=sessionClock(now);
- let session=forced||usSessionChoice(now),hours=usSessionHours(current.date),history=[];
+ let session=forced||usSessionChoice(now),hours=usSessionHours(current.date),history=[],coverage={};
  try{
-  const u='https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(yahooSymbol)+'?range=5d&interval=5m&includePrePost=true';
-  const response=await fetcher(u,{headers:{'User-Agent':'Mozilla/5.0',Accept:'application/json'},signal:AbortSignal.timeout(6500)});
-  if(!response.ok)throw Error('Extended session HTTP '+response.status);
-  const {rows,meta}=usObservations(await response.json(),yahooSymbol,now);
+  const get=async range=>{
+   const u='https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(yahooSymbol)+'?'+new URLSearchParams({range,interval:'5m',includePrePost:'true'});
+   const response=await fetcher(u,{headers:{'User-Agent':'Mozilla/5.0',Accept:'application/json'},signal:AbortSignal.timeout(5200)});
+   if(!response.ok)throw Error('Extended session HTTP '+response.status);
+   const result=usObservations(await response.json(),yahooSymbol,now);
+   if(!result.rows.length)throw Error('Empty extended history');
+   return {...result,range};
+  };
+  const {rows,meta,range}=await(historyRange==='1mo'?get('1mo').catch(()=>get('5d')):get('5d'));
   session=forced||usSessionChoice(now,meta);
   hours=usSessionHours(current.date,meta);
   history=usExtendedHistory(rows,meta);
+  coverage={historyRange:range,historyFrom:rows[0].date,instrumentType:meta.instrumentType,
+   delayMinutes:Number.isFinite(meta.exchangeDataDelayedBy)&&meta.exchangeDataDelayedBy>=0?meta.exchangeDataDelayedBy:null,
+   historyCollectedAt:now.toISOString()};
   const data=usSessionSnapshot(rows,meta,now,session,yahooSymbol,history);
   const active=session==='pre'?current.time>='04:00'&&current.time<'09:30':current.time>=hours.regularEnd&&current.time<hours.postEnd;
   if(active&&data.sessionDate!==current.date)throw Error('Current session not yet supplied');
-  return{...data,symbol,regularClose:data.regularClose?{...data.regularClose,symbol}:undefined};
+  return{...data,...coverage,symbol,regularClose:data.regularClose?{...data.regularClose,symbol}:undefined};
  }catch{
   return{status:'unavailable',market:'US',symbol,currency:'USD',session,sessionDate:current.date,
    sessionStart:session==='pre'?'04:00':hours.regularEnd,sessionEnd:session==='pre'?'09:30':hours.postEnd,
-   history,intervalMinutes:5,collectedAt:now.toISOString()};
+   ...coverage,history,intervalMinutes:5,collectedAt:now.toISOString()};
  }
 }
 export const collectPremarket=(request,fetcher=fetch,now=new Date())=>collectUsSession(request,fetcher,now,'pre');

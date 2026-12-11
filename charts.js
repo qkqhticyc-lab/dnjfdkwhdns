@@ -14,6 +14,8 @@ import {chartIntradayClient,chartFrameLabels,frameRoutes,seriesTime,shortFrameKe
 import {chartMatrix,matrixOrder} from './chart-matrix.js';
 import {initChartDisplay} from './chart-display.js';
 import {weeklyChart} from './chart-weekly.mjs';
+import {initChartSessions} from './chart-session-ui.js';
+import {matchedSession,supportsSessions} from './chart-session-core.mjs';
 const $=id=>document.getElementById(id),num=(v,d=2)=>v==null?'미제공':Number(v).toLocaleString('ko-KR',{maximumFractionDigits:d});
 const marketLabel=market=>marketLabels[market]||({FUT:'선물',INDEX:'지수',CRYPTO:'암호화폐'})[market];
 export async function initCharts(config,{embedded=false}={}){
@@ -22,7 +24,7 @@ export async function initCharts(config,{embedded=false}={}){
  let item={market:'KR',symbol:'005930',name:'삼성전자',currency:'KRW',exchange:'코스피'},data,range='6mo',mode='candle',frame='daily',viewRevision=0,pendingDraw=false,generation=0,controller,busy=false,searchTimer,searchAbort,searchGeneration=0,candidates=[],active=-1;
  const frameRanges={daily:'6mo',weekly:'2y',fourHour:'1mo',...Object.fromEntries(shortFrameKeys.map(key=>[key,'5d']))};
  const frameLabels=chartFrameLabels,intraday=chartIntradayClient(config.supabase.url,headers);
- let bundle,matrix=false,matrixView,matrixFlags,paneRevision=0;
+ let bundle,matrix=false,matrixView,matrixFlags,matrixSettings,paneRevision=0,miniOpen;
  const shortFrame=()=>Object.hasOwn(SHORT_FRAMES,frame);
  let scheduleFeeds=[],scheduleFetchedAt=0,schedulePending=false;
  const structureCache=new Map();
@@ -72,7 +74,7 @@ export async function initCharts(config,{embedded=false}={}){
  const plotSize=document.createElement('span');plotSize.className='chart-size-reference';plotSize.setAttribute('aria-hidden','true');$('stock-chart').after(plotSize);
  const notify=type=>{if(embedded&&parent!==window)parent.postMessage({type,version:1,item:{market:item.market,symbol:item.symbol,name:item.name,currency:item.currency,exchange:item.exchange}},location.origin);};
  function closeSearch(){list.hidden=true;query.setAttribute('aria-expanded','false');query.removeAttribute('aria-activedescendant');active=-1;}
- function showPrice(value){renderExtendedSession(premarketHost,chartExtendedPanelSession(value),item.market);const host=$('chart-latest-price'),summary=chartPriceSummary(value);host.replaceChildren();host.className='';host.removeAttribute('title');host.removeAttribute('aria-label');delete host.dataset.direction;if(!summary){host.textContent='—';return;}host.dataset.direction=summary.direction;host.classList.add('chart-price-'+summary.direction);const price=document.createElement('span');price.textContent=num(summary.price,value.digits??4)+' '+(value.unit||value.currency);const change=document.createElement('span');change.className='chart-price-change';change.textContent=summary.percent==null?'(등락률 미제공)':`(${summary.percent>0?'+':''}${summary.percent.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2})}%)`;if(summary.source==='regular-close'){const basis=document.createElement('small');basis.className='chart-price-session';basis.textContent=summary.sessionDate+' · '+(summary.sessionEnd||'')+' 정규장 종가';host.append(basis);}else if(value.regularClose?.status==='unavailable'){const basis=document.createElement('small');basis.className='chart-price-session';basis.textContent='최근 시세 · 정규장 종가 확인 중';host.append(basis);}host.append(price,document.createTextNode(' '),change);host.title=summary.source==='regular-close'?summary.sessionDate+' 정규장 종가 · 전일 종가 대비'+(summary.stale?' · 이전 조회 자료':''):summary.source==='quote'?`시세 ${new Date(summary.priceDate).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})} KST · ${value.market==='CRYPTO'?'UTC 전일 종가 대비':'제공처 전일 종가 대비'}${summary.stale?' · 이전 조회 자료':''}`:`${summary.priceDate} 일봉 가격 · 공식 전일 대비 시세 연결 지연`;host.setAttribute('aria-label',host.textContent+' · '+host.title);}
+ function showPrice(value){showMini(value);const host=$('chart-latest-price'),summary=chartPriceSummary(value);host.replaceChildren();host.className='';host.removeAttribute('title');host.removeAttribute('aria-label');delete host.dataset.direction;if(!summary){host.textContent='—';return;}host.dataset.direction=summary.direction;host.classList.add('chart-price-'+summary.direction);const price=document.createElement('span');price.textContent=num(summary.price,value.digits??4)+' '+(value.unit||value.currency);const change=document.createElement('span');change.className='chart-price-change';change.textContent=summary.percent==null?'(등락률 미제공)':`(${summary.percent>0?'+':''}${summary.percent.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2})}%)`;if(summary.source==='regular-close'){const basis=document.createElement('small');basis.className='chart-price-session';basis.textContent=summary.sessionDate+' · '+(summary.sessionEnd||'')+' 정규장 종가';host.append(basis);}else if(value.regularClose?.status==='unavailable'){const basis=document.createElement('small');basis.className='chart-price-session';basis.textContent='최근 시세 · 정규장 종가 확인 중';host.append(basis);}host.append(price,document.createTextNode(' '),change);host.title=summary.source==='regular-close'?summary.sessionDate+' 정규장 종가 · 전일 종가 대비'+(summary.stale?' · 이전 조회 자료':''):summary.source==='quote'?`시세 ${new Date(summary.priceDate).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})} KST · ${value.market==='CRYPTO'?'UTC 전일 종가 대비':'제공처 전일 종가 대비'}${summary.stale?' · 이전 조회 자료':''}`:`${summary.priceDate} 일봉 가격 · 공식 전일 대비 시세 연결 지연`;host.setAttribute('aria-label',host.textContent+' · '+host.title);}
  function renderSearchResults(items){
   const selected=candidates[active];
   candidates=items;active=items.indexOf(selected);list.replaceChildren();
@@ -113,7 +115,7 @@ export async function initCharts(config,{embedded=false}={}){
   const special=isChartInstrumentMarket(s.market);
   if(!special){analysis.select(s);news.select(s);market.value=s.market;}
   else if(!matrix){frame='daily';range=frameRanges.daily;}
-  bundle=null;matrixView?.destroy();matrixView=null;searchGeneration++;searchAbort?.abort();closeSearch();item=s;
+  bundle=null;matrixView?.destroy();matrixView=null;miniOpen=undefined;searchGeneration++;searchAbort?.abort();closeSearch();item=s;
   notify('chart-compare-selection');workspace.setCurrent(special?null:s);workspace.clear();
   query.value=s.name;syncButtons();data=null;showLoadingGuide();showPrice(null);
   $('chart-source').hidden=true;$('chart-info').textContent='';
@@ -165,6 +167,20 @@ export async function initCharts(config,{embedded=false}={}){
  });
  matrixButton?.setAttribute('aria-pressed','false');
  const display=embedded?null:initChartDisplay(draw);
+ const sessions=embedded?null:initChartSessions(()=>{if(data)showMini(data);draw();});
+ function sessionOptions(value){
+  if(!sessions||!supportsSessions(value,matrix?'15m':value?.frameInfo?.timeframe))return null;
+  return sessions.options(value);
+ }
+ function showMini(value){
+  const state=sessionOptions(value),now=new Date(),hasHistory=matchedSession(value||{})?.history?.length;
+  const active=state&&state.mode!=='regular'&&hasHistory;
+  renderExtendedSession(premarketHost,chartExtendedPanelSession(value,now,!!state),item.market,{
+   collapsed:miniOpen===undefined?!!active:!miniOpen,onToggle:open=>{
+    miniOpen=!open;showMini(value);premarketHost.querySelector('summary')?.focus({preventScroll:true});
+   }
+  });
+ }
  if(!embedded){
   const toolbar=document.querySelector('.chart-controls'),menu=document.createElement('details'),summary=document.createElement('summary');
   const actions=document.createElement('div'),layout=matchMedia('(max-width: 760px)');
@@ -204,18 +220,21 @@ export async function initCharts(config,{embedded=false}={}){
  function drawMatrix(host){
   if(!bundle)return;
   if(!matrixView){
-   workspace.clear();matrixFlags=null;
+   workspace.clear();matrixFlags=null;matrixSettings=null;
    matrixView=chartMatrix(host,{fullscreen:()=>$('chart-expand').click(),onInteractionEnd:()=>{if(pendingDraw)draw();}});
   }
-  if(matrixFlags!==display.flags()){
-   matrixFlags=display.flags();
+  const session=sessionOptions(data),settingsKey=JSON.stringify(session);
+  if(matrixFlags!==display.flags()||matrixSettings!==settingsKey){
+   matrixFlags=display.flags();matrixSettings=settingsKey;
    guideView({guide:{frames:[]},currency:item.currency},{frame,display,settingsHost:workspace.settingsHost,
     onSettingsChange:()=>{paneRevision++;draw();}});
+   if(session)workspace.settingsHost.append(sessions.settings(data));
   }
   const frames=matrixOrder.map(key=>({...intraday.frame(bundle,key),quote:data.quote,regularClose:data.regularClose,extendedSession:data.extendedSession}));
-  matrixView.update(frames,{mode,display,structure:structureOptions(),auction:auctionOptions(),paneRevision});
+  matrixView.update(frames,{mode,display,structure:structureOptions(),auction:auctionOptions(),paneRevision,session,
+   sessionControls:session?()=>sessions.buttons(data):null});
  }
- function draw(){if(!data)return;if(document.querySelector('.chart-guide[data-interacting]')){pendingDraw=true;return;}pendingDraw=false;const host=$('stock-chart');if(matrix){drawMatrix(host);return;}matrixView?.destroy();matrixView=null;const focused=document.activeElement,focusKey=focused?.dataset?.guideToggle,frameFocus=focused?.dataset?.guideFrame,structureFocus=focused?.dataset?.structureToggle,details=[...host.querySelectorAll('details')].map(d=>d.open);const view=guideView(data,{frame,range,mode,viewRevision,display,onSettingsChange:draw,structure:structureOptions(),auction:auctionOptions(),schedule:isChartInstrumentMarket(item.market)?[]:chartSchedule(item,...scheduleFeeds),newsEvents:isChartInstrumentMarket(item.market)?[]:news.events,onNews:(event,anchor)=>news.open(event,anchor),width:host.clientWidth,height:plotSize.offsetHeight,dashboardHost:workspace.dashboardHost,notesHost:workspace.notesHost,settingsHost:workspace.settingsHost,navigationHost:workspace.navigationHost,onInteractionEnd:()=>{if(pendingDraw)draw();},onFrame:changeFrame,allowFifteenMinute:true});host.replaceChildren(view);arrangeControls(view);view.querySelectorAll('details').forEach((d,i)=>d.open=!!details[i]);if(structureFocus)document.querySelector('[data-structure-toggle="'+structureFocus+'"]')?.focus({preventScroll:true});if(frameFocus)document.querySelector('[data-guide-frame="'+frameFocus+'"]')?.focus({preventScroll:true});if(focusKey)document.querySelector('[data-guide-toggle="'+focusKey+'"]')?.focus({preventScroll:true});}
+ function draw(){if(!data)return;if(document.querySelector('.chart-guide[data-interacting]')){pendingDraw=true;return;}pendingDraw=false;const host=$('stock-chart');if(matrix){drawMatrix(host);return;}matrixView?.destroy();matrixView=null;const focused=document.activeElement,focusKey=focused?.dataset?.guideToggle,frameFocus=focused?.dataset?.guideFrame,structureFocus=focused?.dataset?.structureToggle,details=[...host.querySelectorAll('details')].map(d=>d.open);const session=sessionOptions(data),view=guideView(data,{frame,range,mode,viewRevision,display,session,sessionControls:session?()=>sessions.buttons(data):null,onSettingsChange:draw,structure:structureOptions(),auction:auctionOptions(),schedule:isChartInstrumentMarket(item.market)?[]:chartSchedule(item,...scheduleFeeds),newsEvents:isChartInstrumentMarket(item.market)?[]:news.events,onNews:(event,anchor)=>news.open(event,anchor),width:host.clientWidth,height:plotSize.offsetHeight,dashboardHost:workspace.dashboardHost,notesHost:workspace.notesHost,settingsHost:workspace.settingsHost,navigationHost:workspace.navigationHost,onInteractionEnd:()=>{if(pendingDraw)draw();},onFrame:changeFrame,allowFifteenMinute:true});host.replaceChildren(view);if(session)workspace.settingsHost.append(sessions.settings(data));arrangeControls(view);view.querySelectorAll('details').forEach((d,i)=>d.open=!!details[i]);if(structureFocus)document.querySelector('[data-structure-toggle="'+structureFocus+'"]')?.focus({preventScroll:true});if(frameFocus)document.querySelector('[data-guide-frame="'+frameFocus+'"]')?.focus({preventScroll:true});if(focusKey)document.querySelector('[data-guide-toggle="'+focusKey+'"]')?.focus({preventScroll:true});}
 
  async function legacyFrame(signal,sourceFrame=frame){
   const url=new URL(config.supabase.url+'/functions/v1/stock-chart');

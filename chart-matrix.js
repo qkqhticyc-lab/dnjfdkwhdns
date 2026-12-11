@@ -13,10 +13,10 @@ const button=(label,run)=>{const node=el('button',label);node.type='button';node
 export function chartMatrix(host,{fullscreen,onInteractionEnd}){
   let syncTime=false,syncCursor=true;
   try{const saved=JSON.parse(localStorage.getItem(preferences));syncTime=saved?.time===true;syncCursor=saved?.cursor!==false;}catch{}
-  let active=matrixOrder[0],expanded=null,lastCursor=null,cursorSource,requested=null,windowTask,options,lastFlags,currentData=[];
+  let active=matrixOrder[0],expanded=null,lastCursor=null,cursorSource,requested=null,windowTask,options,lastFlags,lastSession,currentData=[];
   const cells=new Map(),shell=el('section',null,'chart-matrix-shell');
   shell.setAttribute('aria-label','다중 시간봉');
-  const toolbar=el('div',null,'matrix-toolbar'),grid=el('div',null,'chart-matrix');
+  const toolbar=el('div',null,'matrix-toolbar'),sessionToolbar=el('div',null,'matrix-session-toolbar'),grid=el('div',null,'chart-matrix');
   const tools=[
     ['back','← 과거'],['forward','최근 →'],['zoom-in','시간 +'],['zoom-out','시간 −'],
     ['latest','최신 위치'],['auto-price','가격축 자동']
@@ -40,7 +40,7 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
   const full=button('전체화면',fullscreen);full.dataset.matrixFullscreen='';
   const analysis=button('시간봉 요약·검증',()=>openDetails(auctionOverview(currentData),auctionComparison(currentData)));
   toolbar.append(timeButton,cursorButton,full,analysis);
-  shell.append(toolbar,status,grid);host.replaceChildren(shell);
+  sessionToolbar.hidden=true;shell.append(sessionToolbar,toolbar,status,grid);host.replaceChildren(shell);
 
   function openDetails(...content){
     const dialog=el('dialog',null,'chart-structure-dialog'),heading=el('h3','다중 시간봉 분석');
@@ -109,7 +109,14 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
   function update(frames,nextOptions){
     currentData=frames;
     full.textContent=document.body.classList.contains('chart-focus')?'전체화면 종료':'전체화면';
-    const flags=nextOptions.display?.flags(),newSettings=lastFlags!==flags,showPrice=nextOptions.display?.currentPrice();
+    const sessionKey=JSON.stringify(nextOptions.session),sessionChanged=lastSession!==sessionKey;
+    const displayModeChanged=options?.session?.mode!==nextOptions.session?.mode;
+    const flags=nextOptions.display?.flags(),newSettings=lastFlags!==flags||sessionChanged,showPrice=nextOptions.display?.currentPrice();
+    const sessionButton=nextOptions.sessionControls&&sessionChanged?nextOptions.sessionControls():null;
+    if(sessionChanged){
+      sessionToolbar.replaceChildren(...(sessionButton?[sessionButton]:[]));
+      sessionToolbar.hidden=!sessionButton;lastSession=sessionKey;
+    }
     lastFlags=flags;
     options=nextOptions;
     const overview=auctionOverview(frames,{summaryOnly:true});
@@ -121,7 +128,8 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
       missing.length?'조회 불가 '+missing.join(' / '):null,delayed?'이전 자료 표시 중':null].filter(Boolean).join(' · ');
     status.hidden=!status.textContent;
     const history=frames[0]?.extendedSession;
-    const historyKey=showsExtendedCandles(frames[0],frames[0]?.frameInfo?.timeframe)?
+    const historyKey=nextOptions.session?[history?.historyCollectedAt||history?.collectedAt,history?.historyStale,frames[0]?.collectedAt].join(':'):
+      showsExtendedCandles(frames[0],frames[0]?.frameInfo?.timeframe)?
       JSON.stringify([history?.history||history?.candles,history?.historyStale]):'';
     for(const data of frames){
       const key=data.frame,cell=cells.get(key),dimensions=size(cell),old=cell.data;
@@ -137,12 +145,15 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
       }else if(old?.guide!==data.guide||old?.frameInfo.status!==data.frameInfo.status||newSettings||cell.quoteKey!==quoteKey||cell.historyKey!==historyKey||
         cell.mode!==options.mode||cell.auctionEnabled!==!!options.auction||
         cell.metadata!==options.structure?.metadata||cell.paneRevision!==options.paneRevision){
-        cell.view.updateChart(data,{mode:options.mode,auction:options.auction,structure:options.structure});
+        cell.view.updateChart(data,{mode:options.mode,auction:options.auction,structure:options.structure,session:options.session});
       }
       cell.quoteKey=quoteKey;cell.historyKey=historyKey;cell.mode=options.mode;cell.auctionEnabled=!!options.auction;cell.metadata=options.structure?.metadata;cell.paneRevision=options.paneRevision;
       updateHeader(key);
     }
     if(syncTime){
+      if(displayModeChanged&&requested?.range.follow){
+        requested=null;for(const cell of cells.values())cell.view?.detachTimeWindow();
+      }
       let desired=requested?.range;
       if(!desired){
         const range=cells.get(active)?.view?.timeWindow();
@@ -151,7 +162,7 @@ export function chartMatrix(host,{fullscreen,onInteractionEnd}){
         const view=cells.get(requested.key)?.view;
         // Re-anchor from the live source while preserving the selected time span.
         const source=cells.get(requested.key)?.data?.bars.at(-1);
-        const to=Date.parse(source?.end||source?.asOf);
+        const to=options.session?view?.latestSessionTime?.()??Date.parse(source?.end||source?.asOf):Date.parse(source?.end||source?.asOf);
         if(Number.isFinite(to)&&to>desired.to){
           desired={...desired,from:to-(desired.to-desired.from),to};
           view?.setTimeWindow(desired);publishWindow(requested.key,desired);

@@ -215,9 +215,12 @@ try{
           fifteenMinute:series(15,400),fiveMinute:series(5,600)}};
       let price=98.72,extendedSession;
       await page.clock.install({time:new Date('2026-12-07T13:25:00Z')});
-      await page.route('**/functions/v1/chart-intraday?**',route=>route.fulfill({json:{...payload,extendedSession,
-        quote:{market:'US',symbol:'SOXX',currency:'USD',status:'ok',price,changePercent:price>99?2:-1,
-          asOf:new Date(ts*1000+(price>99?30000:0)).toISOString()}}}));
+      await page.route('**/functions/v1/chart-intraday?**',async route=>{
+        const collectedAt=await page.evaluate(()=>new Date().toISOString());
+        await route.fulfill({json:{...payload,collectedAt,extendedSession:extendedSession?{...extendedSession,collectedAt}:undefined,
+          quote:{market:'US',symbol:'SOXX',currency:'USD',status:'ok',price,changePercent:price>99?2:-1,
+            asOf:new Date(ts*1000+(price>99?30000:0)).toISOString()}}});
+      });
       await page.goto(new URL('charts.html?market=US&symbol=SOXX&exchange=NASDAQ&frame=15m',base).href);
       await page.locator(firstPlot).waitFor();
       await matrixToggle(page,false);
