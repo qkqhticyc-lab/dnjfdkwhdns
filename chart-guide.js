@@ -76,6 +76,12 @@ export function guideView(data,options={}){
   updateStructure?.();
  };
  const redraw=()=>{const focusPlot=document.activeElement?.tagName?.toLowerCase()==='svg',focusVolume=document.activeElement?.hasAttribute('data-volume-divider');draw();if(focusVolume)content.querySelector('[data-volume-divider]')?.focus({preventScroll:true});else if(focusPlot)content.querySelector('svg')?.focus({preventScroll:true});};
+ section.fitPlotHeight=()=>{
+  const plot=content.querySelector('.guide-plot-scroll>svg[role=img]');
+  if(!plot)return;
+  const height=Math.round(plot.getBoundingClientRect().height);
+  if(height>=220&&height!==plot.viewBox.baseVal.height){options.height=height;redraw();}
+ };
  const notifyWindow=()=>{if(current)options.onWindow?.(section.timeWindow());};
  if(options.compact){
   section.updateChart=(next,delta={})=>{if(next===data&&!Object.keys(delta).length)return;data=next;Object.assign(options,delta);auction=options.auction?prepareAuction(data,options.auction.context):null;draw();};
