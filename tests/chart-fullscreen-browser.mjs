@@ -46,6 +46,17 @@ try{
   await page.setViewportSize({width,height:530});
   await page.waitForTimeout(220);
   assert.ok((await checkPanes(page,width+'px · shorter viewport')).viewportHeight<initial.viewportHeight);
+  await page.setViewportSize({width,height:410});
+  await page.waitForTimeout(220);
+  const scrolled=await page.locator('#stock-chart').evaluate(host=>{
+   const plot=host.querySelector('.guide-plot-scroll');
+   const edge=host.getBoundingClientRect().bottom;
+   host.scrollTop=Math.max(0,Math.ceil(plot.getBoundingClientRect().bottom-edge));
+   return {scroll:host.scrollTop,bottom:plot.getBoundingClientRect().bottom,edge};
+  });
+  assert.ok(scrolled.scroll>0&&scrolled.bottom<=scrolled.edge+1,JSON.stringify(scrolled));
+  await page.setViewportSize({width,height:530});
+  await page.locator('#stock-chart').evaluate(host=>host.scrollTop=0);
   await page.locator('[data-guide-frame=daily]').tap();
   await page.locator('#chart-info').filter({hasText:'일봉'}).waitFor({state:'attached'});
   await page.locator(single+' [data-guide-rsi]').waitFor({timeout:26000});

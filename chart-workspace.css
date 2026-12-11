@@ -106,6 +106,7 @@ body.chart-embedded .chart-size-reference{height:max(220px,calc(100svh - 178px))
  body.chart-focus:not(.chart-matrix-mode) .chart-center>*{flex-shrink:0}
  body.chart-focus:not(.chart-matrix-mode) .chart-center>.chart-mobile-dock{position:static;align-self:flex-start;margin:4px 12px max(6px,env(safe-area-inset-bottom))}
  body.chart-focus:not(.chart-matrix-mode) #stock-chart{flex:1;min-height:0;overflow-y:auto;border-radius:0}
+ body.chart-focus:not(.chart-matrix-mode) #stock-chart>.chart-guide{overflow:visible}
  body.chart-focus:not(.chart-matrix-mode) #stock-chart>.chart-guide,
  body.chart-focus:not(.chart-matrix-mode) #stock-chart>.chart-guide>.guide-content{height:100%}
  body.chart-focus:not(.chart-matrix-mode) #stock-chart .guide-plot-scroll:has(>svg[role=img]){display:flex;flex-direction:column;height:100%;min-height:min-content}
