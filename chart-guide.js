@@ -447,6 +447,7 @@ export function guideView(data,options={}){
   function choose(i,showCursor=true,priceY=undefined,publish=true,slot){
    selected=Math.max(0,Math.min(frames.length-1,i));selectedSlot=slot??slotFor(selected);
    const bar=sessionView?.atSlot.get(selectedSlot)?.bar,p=bar||frames[selected],study=studyAt(frames[selected],bar);
+   readout.toggleAttribute('data-extended-inspect',Boolean(bar&&showCursor));
    if(showCursor&&priceY!==null)crosshair.showAt(priceY??y(p.close));else crosshair.hide();
    const stamp=bar?new Date(bar.from).toISOString():p.asOf,xx=slotX(selectedSlot);
    cursor.setAttribute('x1',xx);cursor.setAttribute('x2',xx);cursor.setAttribute('visibility',showCursor?'visible':'hidden');
@@ -488,7 +489,7 @@ export function guideView(data,options={}){
     choose(bar?frames.length-1:i,true,c.y<=bottom?c.y:null,true,bar?slot:undefined);
    else resetReadout();
   };
-  const pick=e=>{if(!drag)selectAt(e,coords(e));};plot.onpointermove=pick;plot.onclick=pick;plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')resetReadout();};
+  const pick=e=>{if(!drag)selectAt(e,coords(e));};plot.onpointermove=pick;plot.onclick=e=>{if(!sessionView||e.pointerType!=='touch')pick(e);};plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')resetReadout();};
   if(options.onExpand)plot.ondblclick=e=>{if(!e.target.closest('[data-price-axis],[role=separator],[role=button]'))options.onExpand();};
   plot.onpointerdown=e=>{if(e.button!==0||e.target===axis&&e.pointerType==='touch'&&pointers.size)return;e.preventDefault();const c=coords(e);selectAt(e,c);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});section.setPointerCapture(e.pointerId);section.dataset.interacting='true';current.rect=c.rect;
    if(e.target.closest('[data-volume-divider],[data-rsi-divider]'))drag={...current,kind:e.target.closest('[data-rsi-divider]')?'rsi':'volume',x:e.clientX,y:e.clientY};

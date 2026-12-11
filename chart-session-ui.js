@@ -17,7 +17,7 @@ export function initChartSessions(change){
   if(focus)document.querySelector(focus)?.focus({preventScroll:true});
  }
  function buttons(data){
-  const bar=el('div'),{mode}=options(data);bar.className='chart-session-tabs';
+  const bar=el('div'),{mode,basis}=options(data);bar.className='chart-session-tabs';
   bar.setAttribute('role','group');bar.setAttribute('aria-label','미국 주식 세션 표시');
   for(const [id,label] of Object.entries(SESSION_MODES)){
    const button=el('button',label);button.type='button';button.dataset.chartSession=id;
@@ -25,6 +25,8 @@ export function initChartSessions(change){
     set({[sessionProduct(data)]:id},'[data-chart-session="'+id+'"]');
    };bar.append(button);
   }
+  const badge=el('span',basis==='all'?'지표 · 전체':'지표 · 정규장');
+  badge.dataset.sessionBasisBadge=basis;badge.title='이동평균·RSI '+(basis==='all'?'전체 세션 기준':'정규장 기준');bar.append(badge);
   return bar;
  }
  function settings(data){

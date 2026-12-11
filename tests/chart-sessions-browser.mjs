@@ -77,6 +77,7 @@ try{
    assert.equal(await page.locator('.guide-legend').innerText(),ma);
    if(symbol==='NVDA'){
     await page.locator('[data-session-basis]').selectOption('all');
+    assert.match(await page.locator('[data-session-basis-badge=all]').innerText(),/전체/);
     assert.equal(await plot.locator(cand).count(),0);
     assert.notEqual(await page.locator('.guide-legend').innerText(),ma);
     assert.deepEqual(await snapshot(),signals);
@@ -130,6 +131,11 @@ try{
   await page.goto(new URL('charts.html?market=US&symbol=NVDA&frame=5m',base).href);
   const control=page.locator(session('recent'));await control.waitFor({timeout:24000});
   await bounds(page,'.chart-session-tabs');await bounds(page,session('all'));
+  await bounds(page,'[data-session-basis-badge=regular]');
+  await page.locator(single).locator(cand).last().tap();
+  const inspect=page.locator('[data-extended-inspect] .guide-inspect');
+  assert.equal(await inspect.isVisible(),true);
+  assert.match(await inspect.innerText(),/ET · (프리장|애프터장)/);
   await page.locator(session('all')).tap();
   assert.equal(await page.locator(session('all')).getAttribute('aria-pressed'),'true');
   await page.reload();await page.locator('[data-chart-session=all][aria-pressed=true]').waitFor();

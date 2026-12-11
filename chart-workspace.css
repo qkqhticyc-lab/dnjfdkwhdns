@@ -215,6 +215,13 @@ body.chart-matrix-mode.chart-focus .chart-mobile-dock{bottom:5px}
 .chart-session-tabs button:hover{background:#243a47}.chart-session-tabs button[aria-pressed=true]{background:#257562;color:white;border-color:#529982}.chart-session-tabs button:focus-visible{outline:2px solid #8cdbc2;outline-offset:1px}
 .matrix-session-toolbar{background:#101a22;border-radius:6px;margin-bottom:4px}.matrix-session-toolbar[hidden]{display:none}
 .matrix-session-toolbar .chart-session-tabs{padding:5px 8px}
+.chart-session-tabs [data-session-basis-badge]{padding-inline:3px;font-size:10px;color:#c1d1da;white-space:nowrap}
+@media(max-width:1099px){
+ .chart-center .guide-plot-scroll>.guide-chart-readout[data-extended-inspect]{display:block;pointer-events:none;background:#11222bf2;border-radius:4px;z-index:2}
+ .chart-center .guide-plot-scroll:has(>.chart-session-tabs)>.guide-chart-readout[data-extended-inspect]{position:absolute;inset-inline:6px;padding:3px 5px}
+ html body[data-page=charts] .chart-center .guide-chart-readout[data-extended-inspect] .guide-inspect{display:block}
+ .chart-center .guide-chart-readout[data-extended-inspect] .guide-legend,.chart-center .guide-chart-readout[data-extended-inspect] .guide-session-caption{display:none}
+}
 .chart-session-settings{min-width:0;margin:10px 0 0;padding:8px;border:1px solid #dce7df;border-radius:6px}
 .chart-session-settings legend{font-weight:700;font-size:12px}.chart-session-settings label{display:flex;align-items:center;gap:5px;font-size:11px;margin:5px 0}
 .chart-session-settings select{font:inherit;max-width:100%;padding:2px 4px}.chart-session-settings small{display:block;color:#65766d;font-size:10px;line-height:1.5}
