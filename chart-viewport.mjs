@@ -39,8 +39,8 @@ export function scalePrice(range,factor,anchor=.5){
  return{min:center-span*anchor,max:center+span*(1-anchor)};
 }
 // Pane sizes and empty viewing space affect presentation only, never the OHLCV series.
-export function chartPaneLayout(height,fraction=.16,{compact=false,volume=true,rsi=0}={}){
- const h=Math.max(compact?126:220,height),top=compact?12:24,footer=compact?22:32,usable=h-(compact?52:94);
+export function chartPaneLayout(height,fraction=.16,{compact=false,volume=true,rsi=0,mobileReadout=false}={}){
+ const h=Math.max(compact?126:220,height),top=compact&&!mobileReadout?12:24,footer=compact?22:32,usable=h-(compact?52:94);
  const rsiHeight=rsi?clamp(usable*rsi,compact?18:32,usable*.4):0,rsiBottom=h-footer;
  const volumeBottom=rsiBottom-(rsiHeight?rsiHeight+10:0),volumeHeight=volume?clamp(usable*fraction,compact?12:24,usable*.5):0;
  const separator=volumeBottom-volumeHeight-(volume?(compact?12:28):0);

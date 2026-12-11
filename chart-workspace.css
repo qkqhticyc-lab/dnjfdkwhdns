@@ -250,3 +250,47 @@ body.chart-matrix-mode.chart-focus .chart-mobile-dock{bottom:5px}
 .premarket-collapsible:not([open]) .premarket-summary{display:inline-flex;gap:2px 9px}
 .premarket-collapsible:not([open]) .premarket-summary strong{font-size:14px}
 @media(max-width:760px){.chart-session-tabs{padding-inline:9px}.chart-session-tabs button{min-height:32px;padding:4px 9px}.premarket-collapsible:not([open]) .premarket-summary small{flex-basis:auto}}
+
+.chart-session-short,.guide-mobile-readout{display:none}
+@media(max-width:760px), (max-width:1099px) and (pointer:coarse){
+ .chart-center .chart-session-full{display:none}
+ .chart-center .chart-session-short{display:inline}
+ .chart-center .guide-plot-scroll>.guide-tabs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;max-width:324px;padding:0 4px 1px}
+ .chart-center .guide-plot-scroll>.chart-session-tabs,.chart-center .matrix-session-toolbar .chart-session-tabs{display:grid;grid-template-columns:minmax(42px,.8fr) minmax(78px,1.2fr) minmax(62px,1fr) auto;gap:1px;max-width:390px;padding:0 6px 1px;box-shadow:inset 0 1px #283946}
+ .chart-center .guide-plot-scroll>.guide-tabs button,.chart-center .chart-session-tabs button{position:relative;isolation:isolate;box-sizing:border-box;width:100%;height:37px;min-height:0;min-width:0;padding:0 2px;border:0;background:transparent;color:#d6e1e7;white-space:nowrap}
+ .chart-center .guide-plot-scroll>.guide-tabs button::before,.chart-center .chart-session-tabs button::before{content:'';position:absolute;inset:4px 2px;z-index:-1;border:1px solid #314451;border-radius:5px;background:#192733;pointer-events:none}
+ .chart-center .guide-plot-scroll>.guide-tabs button[aria-pressed=true]::before,.chart-center .chart-session-tabs button[aria-pressed=true]::before{background:#257562;border-color:#73af97}
+ .chart-center .guide-plot-scroll>.guide-tabs button[aria-pressed=true],.chart-center .chart-session-tabs button[aria-pressed=true]{color:#fff;font-weight:750}
+ .chart-center .guide-plot-scroll>.guide-tabs [data-guide-frame=weekly]{text-transform:uppercase}
+ .chart-center .chart-session-tabs [data-session-basis-badge]{padding:0 3px;font-size:9px}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls:has(.chart-tool-menu){position:relative;flex-wrap:nowrap;gap:2px;margin:0 6px}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls>.guide-controls{flex:none;gap:0;margin:0}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls :is(#chart-expand,#chart-refresh,.chart-tool-menu>summary,.guide-drawing-tools>summary){position:relative;isolation:isolate;display:grid;place-items:center;box-sizing:border-box;flex:none;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;touch-action:manipulation}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls :is(#chart-expand,#chart-refresh,.chart-tool-menu>summary,.guide-drawing-tools>summary)::after{content:'';position:absolute;inset:6px;z-index:-1;border-radius:6px;border:1px solid #dbe5dd;background:#fff;pointer-events:none}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls .guide-drawing-tools>summary{font-size:0}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls .guide-drawing-tools>summary::before{content:'✎';font-size:20px;line-height:1}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls :is(#chart-expand[aria-pressed=true],.guide-drawing-tools[open]>summary){color:#fff}
+ body[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls :is(#chart-expand[aria-pressed=true],.guide-drawing-tools[open]>summary)::after{background:#257562;border-color:#257562}
+ body.chart-matrix-mode[data-page=charts]:not(.chart-embedded) .chart-center>.chart-controls #chart-expand{display:none}
+ .chart-center .chart-tool-actions>button,.chart-center .chart-tool-actions>select{min-height:44px}
+ /* This readout uses the space above the price grid. It never changes the plot's height. */
+ body[data-page=charts]:not(.chart-embedded) .chart-center .guide-plot-scroll>.guide-chart-readout{display:none}
+ body[data-page=charts]:not(.chart-embedded) .chart-center .guide-mobile-readout{position:relative;display:block;width:100%;height:0;z-index:2;pointer-events:none}
+ .guide-mobile-candle{position:absolute;inset:0 7px auto;display:grid;grid-template-rows:12px 12px;gap:0;color:#c8d6de;font:500 10px/12px system-ui,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+ .guide-mobile-time{display:flex;justify-content:space-between;gap:4px;min-width:0}
+ .guide-mobile-time>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ .guide-mobile-ohlc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+ .guide-mobile-ohlc>span{display:flex;gap:3px;align-items:baseline;min-width:0}
+ .guide-mobile-ohlc b{min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;color:#e1e9ee}
+ .guide-mobile-readout[data-session=pre] .guide-mobile-time>span:first-child{color:#dae2ee}
+ .guide-mobile-readout[data-session=post] .guide-mobile-time>span:first-child{color:#d5c5f4}
+}
+
+
+@media(min-width:740px) and (max-width:1099px) and (orientation:landscape) and (pointer:coarse){
+ body.chart-focus:not(.chart-matrix-mode) .chart-center #chart-series-time{display:none}
+ body.chart-focus:not(.chart-matrix-mode) #stock-chart .guide-plot-scroll:has(>.chart-session-tabs)>svg[role=img]{grid-area:3 / 1 / auto / -1;width:100%}
+ body.chart-focus:not(.chart-matrix-mode) #stock-chart .guide-plot-scroll:has(>.chart-session-tabs):has(>svg[role=img]){display:grid;grid-template-columns:324px 390px minmax(0,1fr);grid-template-rows:38px 0 minmax(220px,1fr)}
+ body.chart-focus:not(.chart-matrix-mode) #stock-chart .guide-plot-scroll>.chart-session-tabs{grid-area:1 / 2;box-shadow:inset 1px 0 #283946}
+ body.chart-focus:not(.chart-matrix-mode) #stock-chart .guide-plot-scroll>.guide-mobile-readout{grid-area:2 / 1 / auto / -1}
+}

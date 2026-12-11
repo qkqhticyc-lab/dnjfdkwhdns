@@ -183,7 +183,7 @@ export async function initCharts(config,{embedded=false}={}){
  }
  if(!embedded){
   const toolbar=document.querySelector('.chart-controls'),menu=document.createElement('details'),summary=document.createElement('summary');
-  const actions=document.createElement('div'),layout=matchMedia('(max-width: 760px)');
+  const actions=document.createElement('div'),layout=matchMedia('(max-width:760px), (max-width:1099px) and (pointer:coarse)');
   menu.className='chart-tool-menu';summary.textContent='⋯';summary.setAttribute('aria-label','차트 도구');
   actions.className='chart-tool-actions';menu.append(summary,actions);
   toolbar.insertBefore(menu,$('chart-expand'));

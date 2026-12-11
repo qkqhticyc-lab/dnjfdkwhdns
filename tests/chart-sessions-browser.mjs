@@ -44,6 +44,24 @@ function validateRegular(bundle,prior){
   assert.deepEqual(analyzeStrategy(a,{observedIndicators:true}),analyzeStrategy(b,{observedIndicators:true}));
  }
 }
+async function tapExtended(page,plot){
+ await plot.scrollIntoViewIfNeeded();
+ const points=await plot.evaluate(svg=>{
+  const transform=svg.getScreenCTM();
+  const bars=[...svg.querySelectorAll('[data-extended-candle]')];
+  const top=svg.querySelector('[data-price-axis]').getAttribute('y');
+  return bars.filter((_,i)=>i%4===0).flatMap(bar=>{
+   const box=bar.getBBox();
+   return [Number(top)+12,Number(top)+38].map(y=>new DOMPoint(box.x+box.width/2,y).matrixTransform(transform))
+    .filter(p=>p.y>=0&&p.y<innerHeight&&document.elementFromPoint(p.x,p.y)?.closest('svg')===svg);
+  }).map(p=>[p.x,p.y]);
+ });
+ for(const [x,y] of points){
+  await page.touchscreen.tap(x,y);
+  if(await page.locator('[data-selected-candle][data-session]:not([data-session=regular])').count())return;
+ }
+ assert.fail('No extended-hours candle could be selected');
+}
 try{
  for(const symbol of symbols){
   const market=symbol==='NQ=F'?'FUT':symbol==='005930'?'KR':'US';
@@ -132,8 +150,8 @@ try{
   const control=page.locator(session('recent'));await control.waitFor({timeout:24000});
   await bounds(page,'.chart-session-tabs');await bounds(page,session('all'));
   await bounds(page,'[data-session-basis-badge=regular]');
-  await page.locator(single).locator(cand).last().tap();
-  const inspect=page.locator('[data-extended-inspect] .guide-inspect');
+  await tapExtended(page,page.locator(single));
+  const inspect=page.locator('[data-selected-candle] .guide-mobile-time');
   assert.equal(await inspect.isVisible(),true);
   assert.match(await inspect.innerText(),/ET · (프리장|애프터장)/);
   await page.locator(session('all')).tap();

@@ -29,6 +29,7 @@ const storedRSI=()=>{try{const v=Number(localStorage.getItem('chart-rsi-fraction
 const prefs={volumeFraction:storedVolume(),rsiFraction:storedRSI(),frame:'daily',count:120,averages:true,signals:true,patterns:true,levels:true,maxRiskPct:8};
 const when=(at,frame)=>['1d','1w'].includes(frame.timeframe)?at:new Date(at).toLocaleString('ko-KR',{timeZone:frame.timezone||'UTC',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const trendLabel=maAlignment;
+const mobileControls=matchMedia('(max-width:760px), (max-width:1099px) and (pointer:coarse)');
 export function guideView(data,options={}){
  const unit=data.unit||data.currency;
  const price=v=>formatPrice(v,data.currency,{digits:data.digits}),target=v=>data.digits==null?formatTarget(v,data.currency):price(v);
@@ -70,7 +71,7 @@ export function guideView(data,options={}){
  const plotShell=()=>{const shell=el('div',null,'guide-plot-scroll');if(tabs)shell.append(tabs);if(options.sessionControls&&!options.compact)shell.append(options.sessionControls());return shell;};
  const viewKey=[data.market,data.symbol,guideFrame,options.scope||'single'].join(':'),stateKey=(options.range||prefs.count)+':'+(options.viewRevision||0);let view=viewStates.get(viewKey);
  if(!view||view.key!==stateKey){view={key:stateKey,count:0,follow:true,startAt:null,price:null};if(viewStates.size>30)viewStates.delete(viewStates.keys().next().value);viewStates.set(viewKey,view);}
- let drag=null,current=null,pointers=new Map(),wheelTimer,updateStructure;
+ let drag=null,current=null,pointers=new Map(),wheelTimer,inspectTimer,updateStructure;
  if(options.structure)section.refreshStructure=metadata=>{
   options.structure.metadata=metadata;
   updateStructure?.();
@@ -101,6 +102,11 @@ export function guideView(data,options={}){
  section.onpointermove=e=>{
   if(!pointers.has(e.pointerId)||!drag||!current)return;
   e.preventDefault();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const {rows,width,rect,step}=drag;
+  if(drag.kind==='inspect'){current.inspectAt?.(e);return;}
+  if(drag.touchCandidate){
+   if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<8)return;
+   clearTimeout(inspectTimer);drag.touchCandidate=false;
+  }
   if(pointers.size===2&&drag.kind==='pinch'){const a=[...pointers.values()],dist=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),count=drag.count*drag.distance/Math.max(10,dist);setWindow(rows,view,drag.start+drag.anchor*(drag.count-count),count);}
   else if(drag.kind==='volume'){prefs.volumeFraction=volumeFractionAt(drag.height,drag.separator+(e.clientY-drag.y)/rect.height*drag.height,drag.paneOptions);}
   else if(drag.kind==='rsi'){prefs.rsiFraction=Math.max(.08,Math.min(.35,drag.rsiFraction-(e.clientY-drag.y)/rect.height));saveRSI();}
@@ -109,7 +115,7 @@ export function guideView(data,options={}){
   redraw();
   if(drag.kind==='pinch'||drag.kind==='pan')notifyWindow();
  };
- const endPointer=e=>{if(!pointers.has(e.pointerId))return;if(drag?.kind==='volume')saveVolume();pointers.delete(e.pointerId);try{section.releasePointerCapture(e.pointerId);}catch{}if(pointers.size){const [id,p]=[...pointers][0];drag={...current,kind:'pan',x:p.x,y:p.y,start:current.window.start,count:current.window.count};}else{drag=null;interactionDone();}};
+ const endPointer=e=>{if(!pointers.has(e.pointerId))return;clearTimeout(inspectTimer);if(drag?.kind==='volume')saveVolume();pointers.delete(e.pointerId);try{section.releasePointerCapture(e.pointerId);}catch{}if(pointers.size){const [id,p]=[...pointers][0];drag={...current,kind:'pan',x:p.x,y:p.y,start:current.window.start,count:current.window.count};}else{drag=null;interactionDone();}};
  section.onpointerup=endPointer;section.onpointercancel=endPointer;section.onlostpointercapture=e=>{if(pointers.has(e.pointerId))endPointer(e);};
 
  function draw(){
@@ -118,7 +124,8 @@ export function guideView(data,options={}){
   updateStructure=null;
   const display=options.display?.flags(),enabled=display||prefs;
   const averages=GUIDE_LINES.filter(line=>display?display[line.key]:prefs.averages);
-  const paneOptions={compact:options.compact,volume:display?.volume!==false,rsi:display?.rsi?prefs.rsiFraction:0};
+  const mobile=mobileControls.matches&&!document.body.classList.contains('chart-embedded');
+  const paneOptions={compact:options.compact,volume:display?.volume!==false,rsi:display?.rsi?prefs.rsiFraction:0,mobileReadout:mobile};
   const frame=data.frameInfo||data.reversals?.[guideFrame],guide=data.guide||frame?.guide;
   if(!guide?.frames?.length){
    current=null;section.setCursor=()=>{};
@@ -436,6 +443,14 @@ export function guideView(data,options={}){
    plot.append(svg('text',{'data-price-tick':'',x:right+9,y:yy+4,fill:'#b2c4cf','font-size':11},num(tick,data.digits??(data.currency==='KRW'?0:2))));
   const crosshair=priceCrosshair(plot,{left,right,top,bottom,min,max,format:price,interactive:false,labelWidth:width-right-2,avoidLabels:quoteBounds});
   const inspect=el('p',null,'guide-inspect'),legend=el('div',null,'guide-legend'),readout=el('div',null,'guide-chart-readout');readout.setAttribute('aria-label','선택한 봉 가격과 이동평균');readout.append(inspect,legend);scroll.insertBefore(readout,plot);const signalInfo=el('p',null,'guide-inspect-signals');content.append(signalInfo);let selected=frames.length-1;
+  const mobileReadout=el('div',null,'guide-mobile-readout'),mobileData=el('div',null,'guide-mobile-candle');
+  const timeLine=el('div',null,'guide-mobile-time'),mobileTime=el('span'),mobileVolume=el('span');
+  const mobilePrices=el('div',null,'guide-mobile-ohlc'),priceFields=['시','고','저','종'].map(label=>{
+   const pair=el('span'),value=el('b');pair.append(el('span',label),value);mobilePrices.append(pair);return value;
+  });
+  mobilePrices.style.width=(100*right/width)+'%';
+  mobileData.setAttribute('aria-label','선택한 봉 가격과 거래량');timeLine.append(mobileTime,mobileVolume);
+  mobileData.append(timeLine,mobilePrices);mobileReadout.append(mobileData);scroll.insertBefore(mobileReadout,plot);
   if(sessionView){
    const lastExtended=sessionView.candles.at(-1);
    const caption=el('p',[
@@ -466,6 +481,14 @@ export function guideView(data,options={}){
    const whenLabel=bar?bar.date+' '+sessionTime(bar.from)+'–'+sessionTime(bar.to)+' ET · '+sessionLabel[bar.kind]+
     (bar.provisional?' · 잠정':' · 종료')+(bar.samples<bar.expected?' · 수신 '+bar.samples+'/'+bar.expected+'봉':''):
     when(p.asOf,frame)+(p.closingAuction?' · 종가 동시호가 포함':'')+(sessionView?' · 정규장':'');
+   if(mobile){
+    mobileTime.textContent=bar?bar.date.slice(5)+' '+sessionTime(bar.from)+'–'+sessionTime(bar.to)+' ET · '+sessionLabel[bar.kind]+(bar.provisional?' · 잠정':''):
+     when(p.asOf,frame)+(sessionView?' · 정규장':'')+(p.provisional?' · 잠정':'');
+    mobileVolume.textContent='거래량 '+(p.volume==null?'미제공':num(p.volume,0));
+    [p.open,p.high,p.low,p.close].forEach((value,i)=>priceFields[i].textContent=price(value));
+    mobileReadout.toggleAttribute('data-selected-candle',showCursor);
+    mobileReadout.dataset.session=bar?.kind||'regular';
+   }
    inspect.textContent=whenLabel+' · 시 '+price(p.open)+' / 고 '+price(p.high)+' / 저 '+price(p.low)+' / 종 '+price(p.close)+
     ' · 거래량 '+(p.volume==null&&bar?'미제공':num(p.volume,0))+' · RSI '+num(study?.rsi,1)+
     (bar?'':' · 이평'+(fullBasis?'(정규장)':'')+': '+trendLabel[p.trend]+(p===visible&&!options.compact?structureText:''));
@@ -484,7 +507,11 @@ export function guideView(data,options={}){
    choose(index<0?frames.length-1:index,index>=0,null,false,index<0&&sessionView?count-1:undefined);
   };
   const axis=svg('rect',{'data-price-axis':'',x:right,y:top,width:width-right,height:bottom-top,fill:'transparent',role:'slider',tabindex:0,'aria-label':'가격 범위 조절. 위아래 드래그 또는 위아래 방향키, Home으로 자동 범위.','aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':50});axis.style.cursor='ns-resize';plot.append(axis);
-  const coords=e=>{const rect=plot.getBoundingClientRect();return{x:(e.clientX-rect.left)/rect.width*width,y:(e.clientY-rect.top)/rect.height*height,rect};};
+  const coords=e=>{
+   const rect=plot.getBoundingClientRect(),matrix=mobile?plot.getScreenCTM():null;
+   if(matrix){const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());return{x:point.x,y:point.y,rect};}
+   return{x:(e.clientX-rect.left)/rect.width*width,y:(e.clientY-rect.top)/rect.height*height,rect};
+  };
   const regularStep=step*count/frames.length;
   current={rows:guide.frames,width,height,separator:pane.separator,priceHeight:bottom-top,rect:plot.getBoundingClientRect(),step:regularStep,window,paneOptions,rsiFraction:prefs.rsiFraction,price:{min,max},
    sessionWindow:sessionView?{from:sessionView.from,to:sessionView.to}:null};
@@ -495,12 +522,17 @@ export function guideView(data,options={}){
     choose(bar?frames.length-1:i,true,c.y<=bottom?c.y:null,true,bar?slot:undefined);
    else resetReadout();
   };
-  const pick=e=>{if(!drag)selectAt(e,coords(e));};plot.onpointermove=pick;plot.onclick=e=>{if(!sessionView||e.pointerType!=='touch')pick(e);};plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')resetReadout();};
+  current.inspectAt=e=>selectAt(e,coords(e));
+  const pick=e=>{if(!drag)current.inspectAt(e);};plot.onpointermove=pick;plot.onclick=e=>{if(!(mobile||sessionView)||e.pointerType!=='touch')pick(e);};plot.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')resetReadout();};
   if(options.onExpand)plot.ondblclick=e=>{if(!e.target.closest('[data-price-axis],[role=separator],[role=button]'))options.onExpand();};
   plot.onpointerdown=e=>{if(e.button!==0||e.target===axis&&e.pointerType==='touch'&&pointers.size)return;e.preventDefault();const c=coords(e);selectAt(e,c);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});section.setPointerCapture(e.pointerId);section.dataset.interacting='true';current.rect=c.rect;
    if(e.target.closest('[data-volume-divider],[data-rsi-divider]'))drag={...current,kind:e.target.closest('[data-rsi-divider]')?'rsi':'volume',x:e.clientX,y:e.clientY};
-   else if(pointers.size===2){const points=[...pointers.values()],anchor=Math.max(0,Math.min(1,(((points[0].x+points[1].x)/2-c.rect.left)/c.rect.width*width-left)/(regularStep*window.count)));drag={...current,kind:'pinch',start:window.start,count:window.count,anchor,distance:Math.max(10,Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y))};}
-   else drag={...current,kind:c.x>=right?'price':'pan',x:e.clientX,y:e.clientY,start:window.start,count:window.count};
+   else if(pointers.size===2){clearTimeout(inspectTimer);const points=[...pointers.values()],anchor=Math.max(0,Math.min(1,(((points[0].x+points[1].x)/2-c.rect.left)/c.rect.width*width-left)/(regularStep*window.count)));drag={...current,kind:'pinch',start:window.start,count:window.count,anchor,distance:Math.max(10,Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y))};}
+   else{
+    const touchCandidate=mobile&&e.pointerType==='touch'&&c.x<right&&c.y>=top&&c.y<=volBottom&&!e.target.closest('[role=button]');
+    drag={...current,kind:c.x>=right?'price':'pan',x:e.clientX,y:e.clientY,start:window.start,count:window.count,touchCandidate};
+    if(touchCandidate)inspectTimer=setTimeout(()=>{if(drag?.touchCandidate&&pointers.size===1)drag.kind='inspect';},340);
+   }
   };
   plot.addEventListener('wheel',e=>{e.preventDefault();const c=coords(e),delta=Math.max(-300,Math.min(300,e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?400:1)));section.dataset.interacting='true';clearTimeout(wheelTimer);
    if(c.x>=right)view.price=scalePrice({min,max},Math.exp(delta*.002),Math.max(0,Math.min(1,(bottom-c.y)/(bottom-top))));

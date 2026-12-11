@@ -20,7 +20,9 @@ export function initChartSessions(change){
   const bar=el('div'),{mode,basis}=options(data);bar.className='chart-session-tabs';
   bar.setAttribute('role','group');bar.setAttribute('aria-label','미국 주식 세션 표시');
   for(const [id,label] of Object.entries(SESSION_MODES)){
-   const button=el('button',label);button.type='button';button.dataset.chartSession=id;
+   const button=el('button'),full=el('span',label),short=el('span',id==='recent'?'최근 시간외':id==='all'?'전체 세션':label);
+   full.className='chart-session-full';short.className='chart-session-short';short.setAttribute('aria-hidden','true');
+   button.append(full,short);button.type='button';button.dataset.chartSession=id;button.setAttribute('aria-label',label);
    button.setAttribute('aria-pressed',String(mode===id));button.onclick=()=>{
     set({[sessionProduct(data)]:id},'[data-chart-session="'+id+'"]');
    };bar.append(button);
